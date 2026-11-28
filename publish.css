@@ -136,3 +136,11 @@
   color: #214b3b;
   border-color: #668977;
 }
+
+/* Local keyword filtering for the shared audio archive. */
+.theme-search {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  font: inherit;
+}

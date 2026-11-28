@@ -449,29 +449,73 @@ function renderAudio() {
   refreshPublicationDescription();
 }
 
+// Filter the loaded catalog locally; typing never triggers network requests.
+const themeSearch = document.createElement("input");
+themeSearch.type = "search";
+themeSearch.placeholder = "Search themes by keywords…";
+themeSearch.setAttribute("aria-label", "Search story themes");
+themeSearch.autocomplete = "off";
+themeSearch.className = "theme-search";
+batchSelect.before(themeSearch);
+
+const themeSearchStatus = document.createElement("small");
+themeSearchStatus.setAttribute("role", "status");
+batchSelect.after(themeSearchStatus);
+
+function renderThemeOptions(query = "") {
+  const previous = batchSelect.value;
+  const keywords = query.toLowerCase().trim().split(/\\s+/).filter(Boolean);
+  const themes = new Map();
+
+  for (const batch of batches) {
+    const key = themeKey(batch);
+    if (!themes.has(key)) themes.set(key, batch);
+  }
+
+  batchSelect.replaceChildren(new Option("Choose a story theme", ""));
+  let matches = 0;
+
+  for (const [key, batch] of [...themes.entries()].sort(
+    (a, b) => a[0].localeCompare(b[0])
+  )) {
+    const name = batch.theme
+      ? batch.theme.replaceAll("_", " ")
+      : `Untitled batch · ${batch.id.replace("studio_batch_", "").slice(0, 8)}`;
+
+    const searchable = `${name} ${key}`.toLowerCase();
+    if (!keywords.every(word => searchable.includes(word))) continue;
+
+    batchSelect.add(new Option(name, key));
+    matches += 1;
+  }
+
+  batchSelect.disabled = matches === 0;
+  themeSearchStatus.textContent = `${matches} of ${themes.size} themes`;
+  if ([...batchSelect.options].some(option => option.value === previous)) {
+    batchSelect.value = previous;
+  } else {
+    batchSelect.value = "";
+  }
+}
+
+themeSearch.addEventListener("input", () => {
+  const previous = batchSelect.value;
+  renderThemeOptions(themeSearch.value);
+
+  if (batchSelect.value !== previous) {
+    batchSelect.dispatchEvent(new Event("change"));
+  }
+});
+
 async function loadAudio() {
   const result = await getJSON("/audio/batches");
   batches = result.batches;
-  batchSelect.replaceChildren(new Option("Choose a story theme", ""));
-  const themes = new Map();
-  for (const batch of batches) {
-    const key = themeKey(batch);
-    if (!themes.has(key)) themes.set(key, []);
-    themes.get(key).push(batch);
-  }
-  for (const [key, runs] of [...themes.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const name = runs[0].theme
-      ? runs[0].theme.replaceAll("_", " ")
-      : `Untitled batch · ${runs[0].id.replace("studio_batch_", "").slice(0, 8)}`;
-    batchSelect.add(new Option(name, key));
-  }
-  batchSelect.disabled = themes.size === 0;
-  if (themes.size) {
-    const last = batches[batches.length - 1];
-    batchSelect.value = themeKey(last);
+  renderThemeOptions(themeSearch.value);
+
+  if (batches.length) {
     renderAudio();
   } else {
-    audioContainer.textContent = "No audio recordings are currently present in cloud storage.";
+    audioContainer.textContent = "No audio recordings are currently available in the GitHub archive.";
   }
 }
 
