@@ -1190,7 +1190,7 @@ function previewManifest(model = selectedModel()) {
   const title = refinementTitle(
     bothMode() && model === "sft_lm"
       ? batchThemeTitle()
-      : $("#video-title").value.trim()
+      : ($("#video-title").value.trim() || batchThemeTitle())
   );
   if (!title || [...title].length > 100) {
     throw new Error("YouTube title including the refinement name must contain 1–100 characters.");
