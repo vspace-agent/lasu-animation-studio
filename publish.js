@@ -1,7 +1,7 @@
 // Select live cloud audio and visual assets and preview a production manifest.
 "use strict";
 
-const API = "https://lasu-animation-516584546026.europe-west3.run.app";
+const API = "https://lasu-animation-ne47r3hq3a-uc.a.run.app";
 const token = localStorage.getItem("lasu-device-token");
 const $ = (selector) => document.querySelector(selector);
 const batchSelect = $("#audio-batch");

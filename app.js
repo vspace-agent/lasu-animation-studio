@@ -1,6 +1,6 @@
 // Lasu Animation Studio: prompts, sprite selection, preview, and cloud export.
 
-const API_URL = "https://lasu-animation-516584546026.europe-west3.run.app/animate";
+const API_URL = "https://lasu-animation-ne47r3hq3a-uc.a.run.app/animate";
 
 const PROMPT_FILES = {
   tuki: "./Agent_Tuki_16frame_animation narrative.md",

@@ -2,7 +2,7 @@
 // Browse authenticated GCS assets and share multiple selected files with the device.
 "use strict";
 
-const API = "https://lasu-animation-516584546026.europe-west3.run.app";
+const API = "https://lasu-animation-ne47r3hq3a-uc.a.run.app";
 const token = localStorage.getItem("lasu-device-token");
 const projectSelect = document.querySelector("#library-project");
 const grid = document.querySelector("#library-grid");
