@@ -8,7 +8,6 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css">
 <link rel="stylesheet" href="./gallery.css">
-  <script src="./library.js" defer></script>
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
@@ -20,56 +19,10 @@
   <main class="workspace">
     <nav class="steps" aria-label="Studio navigation">
       <a href="./index.html#animate">← Animation Studio</a>
-      <a href="./library.html" aria-current="page">☁️ Library</a>
+      <a href="./library.html" aria-current="page">🖼️ Library</a>
       <a href="./publish.html">🎬 Publish</a>
     </nav>
-    <nav class="steps library-tabs" aria-label="Library views">
-      <a id="workspace-tab" href="#workspace" aria-current="page">☁️ Cloud Workspace</a>
-      <a id="gallery-tab" href="#gallery">🖼️ Permanent Gallery</a>
-    </nav>
-    <section class="panel" id="workspace-view">
-      <div class="workspace-heading">
-        <h2>Cloud Workspace</h2>
-        <button id="cleanup-workspace" type="button" disabled hidden>Legacy cleanup</button>
-      </div>
-      <p class="cleanup-rule">Removes projects inactive for at least 7 days, only when all files are safely archived and no active production needs them.</p>
-      <p id="library-auth">Checking device pairing…</p>
-      <div class="workspace-filters">
-        <label for="library-category">Category
-          <select id="library-category" disabled>
-            <option value="">All categories</option>
-            <option value="gif" selected>GIF Animations</option>
-            <option value="mp4">MP4 Animations</option>
-            <option value="sprite">Sprite Sheets</option>
-          </select>
-        </label>
-        <label for="library-project">Project
-          <select id="library-project" disabled>
-            <option value="">Choose a project</option>
-          </select>
-        </label>
-      </div>
-      <div class="library-toolbar">
-        <button id="select-all" type="button" disabled>Select All</button>
-        <button id="clear-selection" type="button" disabled>Clear</button>
-        <button id="save-selected" type="button" disabled>Download Selected (0)</button>
-        <div class="move-controls">
-          <select id="move-destination" aria-label="Destination project" disabled>
-            <option value="">Move to project…</option>
-          </select>
-          <button id="move-selected" type="button" disabled>Move Selected (0)</button>
-        </div>
-      </div>
-      <section id="cleanup-review" hidden>
-        <p>Inactive projects eligible for archive-verified cleanup:</p>
-        <div id="cleanup-projects"></div>
-        <button id="cleanup-confirm" type="button">Clean Up Selected Projects</button>
-        <button id="cleanup-cancel" type="button">Cancel</button>
-      </section>
-      <p id="library-status" role="status" aria-live="polite"></p>
-      <div id="library-grid" class="library-grid"></div>
-    </section>
-  <section class="panel gallery-panel" id="gallery-view" hidden>
+    <section class="panel gallery-panel" id="gallery-view">
       <h2>Mushroom House Visual Library</h2>
       <p>Explore and download original visual assets from Lasu's public library.</p>
       <div class="gallery-filters">
@@ -87,23 +40,6 @@
 </main>
   <footer>Made in Mushroom House 🍄 Studio</footer>
 <script src="./gallery.js"></script>
-<script>
-(() => {
-  function showLibraryView() {
-    const permanent = location.hash === "#gallery";
-    document.querySelector("#workspace-view").hidden = permanent;
-    document.querySelector("#gallery-view").hidden = !permanent;
 
-    const active = document.querySelector(permanent ? "#gallery-tab" : "#workspace-tab");
-    const inactive = document.querySelector(permanent ? "#workspace-tab" : "#gallery-tab");
-
-    active.setAttribute("aria-current", "page");
-    inactive.removeAttribute("aria-current");
-  }
-
-  window.addEventListener("hashchange", showLibraryView);
-  showLibraryView();
-})();
-</script>
 </body>
 </html>
