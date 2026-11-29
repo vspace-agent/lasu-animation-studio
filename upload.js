@@ -18,21 +18,56 @@ function status(message) {
   $("upload-status").textContent = message;
 }
 
+function normalizeProjectName(value) {
+  return value.trim()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^[^a-z0-9]+|[_-]+$/g, "")
+    .slice(0, 80);
+}
+
 function projectName() {
   return $("project").value === "__new__"
-    ? $("new-project").value.trim().toLowerCase().replace(/\s+/g, "_")
+    ? normalizeProjectName($("new-project").value)
     : $("project").value;
 }
 
 function updateControls() {
-  const valid = PROJECT_PATTERN.test(projectName());
+  const name = projectName();
+  const valid = PROJECT_PATTERN.test(name);
+  const isNew = $("project").value === "__new__";
+
   $("project").disabled = busy || !projectsLoaded;
   $("new-project").disabled = busy;
   $("image-files").disabled = busy;
-  $("submit-upload").disabled =
-    busy || !projectsLoaded || !token || !valid || !selected.length;
+
   $("pairing-form").hidden = Boolean(token);
-  $("new-project-controls").hidden = $("project").value !== "__new__";
+  $("new-project-controls").hidden = !isNew;
+
+  $("project-name-preview").textContent = isNew
+    ? valid
+      ? `Project identifier: ${name}`
+      : "Enter a project name containing at least one letter or number."
+    : "";
+
+  const reason = busy
+    ? "Upload in progress."
+    : !projectsLoaded
+      ? "Waiting for the project list."
+      : !token
+        ? "Pair this device before uploading."
+        : !valid
+          ? "Choose an existing project or enter a new project name."
+          : !selected.length
+            ? "Select images to upload."
+            : "";
+
+  $("submit-upload").disabled = Boolean(reason);
+  $("upload-readiness").textContent = reason;
+  $("upload-readiness").hidden = !reason;
 }
 
 async function loadProjects(preferred = "") {

@@ -38,6 +38,7 @@
         <div id="new-project-controls" hidden>
           <label for="new-project">New project name</label>
           <input id="new-project" maxlength="80" placeholder="my_new_project">
+          <small id="project-name-preview" aria-live="polite"></small>
         </div>
         <label id="drop-zone" class="upload-drop">
           <span>Choose images or drop them here</span>
@@ -48,6 +49,7 @@
         <div id="preview-grid" class="upload-previews"></div>
         <p id="selection-summary">No images selected.</p>
         <button id="submit-upload" type="submit" disabled>Upload Images</button>
+        <p id="upload-readiness" aria-live="polite"></p>
         <progress id="upload-progress" max="100" value="0" hidden></progress>
       </form>
       <p id="upload-status" role="status" aria-live="polite"></p>
