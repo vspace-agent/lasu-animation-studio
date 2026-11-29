@@ -63,6 +63,30 @@ function totalBytes() {
   return selected.reduce((total, item) => total + item.file.size, 0);
 }
 
+function splitBatches(items) {
+  const batches = [];
+  let batch = [];
+  let bytes = 0;
+
+  for (const item of items) {
+    if (item.file.size < 1 || item.file.size > MAX_FILE) {
+      throw new Error("An image exceeds the individual file limit.");
+    }
+    if (batch.length && (
+      batch.length >= MAX_FILES ||
+      bytes + item.file.size > MAX_TOTAL
+    )) {
+      batches.push(batch);
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(item);
+    bytes += item.file.size;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
 function renderSelection() {
   const grid = $("preview-grid");
   grid.replaceChildren();
@@ -89,12 +113,14 @@ function renderSelection() {
     grid.append(card);
   });
   $("selection-summary").textContent =
-    `${selected.length} images · ${(totalBytes() / 1048576).toFixed(2)} MiB`;
+    `${selected.length} images · ${(totalBytes() / 1048576).toFixed(2)} MiB · ${splitBatches(selected).length} automatic batches`;
   updateControls();
 }
 
 function addFiles(files) {
   if (busy) return;
+  $("upload-progress").hidden = true;
+  $("upload-progress").value = 0;
   const rejected = [];
   for (const file of files) {
     if (!/\.(png|jpe?g|webp)$/i.test(file.name)
@@ -102,20 +128,11 @@ function addFiles(files) {
       rejected.push(file.name);
       continue;
     }
-    if (selected.length >= MAX_FILES || totalBytes() + file.size > MAX_TOTAL) {
-      rejected.push(file.name);
-      continue;
-    }
-    if (selected.some(item =>
-      item.file.name === file.name &&
-      item.file.size === file.size &&
-      item.file.lastModified === file.lastModified
-    )) continue;
     selected.push({file, url: URL.createObjectURL(file)});
   }
   $("view-gallery").hidden = true;
   status(rejected.length
-    ? "Not added (format or upload limits): " + rejected.join(", ")
+    ? `Not added: ${rejected.length} unsupported or oversized images. Each image must be PNG, JPEG or WebP and at most 10 MiB.`
     : "Images ready for review.");
   renderSelection();
 }
@@ -162,90 +179,138 @@ $("pairing-form").addEventListener("submit", async event => {
   }
 });
 
-$("upload-form").addEventListener("submit", event => {
+function uploadBatch(project, batch, onProgress, onCommit) {
+  return new Promise((resolve, reject) => {
+    const body = new FormData();
+    body.append("project", project);
+    batch.forEach(item => body.append("images", item.file, item.file.name));
+
+    const request = new XMLHttpRequest();
+    request.open("POST", API + "/assets/images");
+    request.timeout = 240000;
+    request.setRequestHeader("Authorization", `Bearer ${token}`);
+
+    request.upload.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(event.loaded / event.total);
+      }
+    };
+
+    request.upload.onload = onCommit;
+
+    request.onload = () => {
+      let result;
+      try {
+        result = JSON.parse(request.responseText);
+      } catch {
+        result = {};
+      }
+
+      if (request.status === 401) {
+        token = null;
+        localStorage.removeItem(DEVICE_KEY);
+        reject(new Error("Device pairing expired. Pair again and retry."));
+        return;
+      }
+
+      if (request.status < 200 || request.status >= 300 ||
+          !Array.isArray(result.assets) ||
+          result.assets.length !== batch.length) {
+        reject(new Error(typeof result.detail === "string"
+          ? result.detail
+          : "Batch could not be confirmed. Retry safely; duplicate images are not recreated."));
+        return;
+      }
+
+      resolve(result.assets);
+    };
+
+    request.onerror = request.ontimeout = request.onabort = () => {
+      reject(new Error("Batch result unknown. Retry safely; existing image hashes prevent duplication."));
+    };
+
+    request.send(body);
+  });
+}
+
+$("upload-form").addEventListener("submit", async event => {
   event.preventDefault();
   const project = projectName();
   if (busy || !token || !PROJECT_PATTERN.test(project) || !selected.length) return;
 
-  const body = new FormData();
-  body.append("project", project);
-  selected.forEach(item => body.append("images", item.file, item.file.name));
+  const batches = splitBatches(selected);
+  const total = totalBytes();
+  const count = selected.length;
+
+  let completedBytes = 0;
+  let completed = 0;
+  let created = 0;
+  let existing = 0;
 
   busy = true;
   renderSelection();
-  $("upload-progress").hidden = false;
-  $("upload-progress").value = 0;
+
+  const progress = $("upload-progress");
+  progress.hidden = false;
+  progress.value = 0;
   $("view-gallery").hidden = true;
-  status("Uploading original images…");
 
-  const request = new XMLHttpRequest();
-  request.open("POST", API + "/assets/images");
-  request.timeout = 240000;
-  request.setRequestHeader("Authorization", `Bearer ${token}`);
+  try {
+    for (let index = 0; index < batches.length; index++) {
+      const batch = batches[index];
+      const bytes = batch.reduce((sum, item) => sum + item.file.size, 0);
+      const label = `Batch ${index + 1}/${batches.length} · ${completed}/${count} images saved`;
 
-  request.upload.onprogress = event => {
-    if (event.lengthComputable) {
-      $("upload-progress").value = 100 * event.loaded / event.total;
-    }
-  };
+      status(`${label} · Uploading…`);
 
-  request.upload.onload = () => {
-    $("upload-progress").removeAttribute("value");
-    status("Validating images and committing the batch to GitHub…");
-  };
+      const assets = await uploadBatch(
+        project,
+        batch,
+        fraction => {
+          progress.value = Math.min(
+            99, 100 * (completedBytes + bytes * Math.min(fraction, 1)) / total
+          );
+        },
+        () => {
+          status(`${label} · Validating and saving to GitHub…`);
+        }
+      );
 
-  function finish() {
-    busy = false;
-    $("upload-progress").hidden = true;
-    renderSelection();
-  }
+      const newCount = assets.filter(asset => asset.created).length;
+      created += newCount;
+      existing += assets.length - newCount;
+      completed += batch.length;
+      completedBytes += bytes;
 
-  request.onload = async () => {
-    let result;
-    try {
-      result = JSON.parse(request.responseText);
-    } catch {
-      result = {};
-    }
+      const confirmed = new Set(batch);
+      batch.forEach(item => URL.revokeObjectURL(item.url));
+      selected = selected.filter(item => !confirmed.has(item));
 
-    if (request.status === 401) {
-      token = null;
-      localStorage.removeItem(DEVICE_KEY);
-      status("Device pairing expired. Pair again and retry.");
-      finish();
-      return;
+      progress.value = 100 * completedBytes / total;
+      renderSelection();
     }
 
-    if (request.status < 200 || request.status >= 300 ||
-        !Array.isArray(result.assets) ||
-        result.assets.length !== selected.length) {
-      status(typeof result.detail === "string"
-        ? result.detail
-        : "Upload could not be confirmed. Retry safely; duplicate images are not recreated.");
-      finish();
-      return;
-    }
-
-    const created = result.assets.filter(asset => asset.created).length;
-    const existing = result.assets.length - created;
-    selected.forEach(item => URL.revokeObjectURL(item.url));
-    selected = [];
-    status(`Saved to ${project}: ${created} new, ${existing} already present.`);
+    progress.value = 100;
+    status(`Saved all ${count} images to ${project}: ${created} new, ${existing} already present.`);
     $("view-gallery").hidden = false;
-    finish();
+
     try {
       await loadProjects(project);
+      if ($("project").value !== project) {
+        $("project").value = "__new__";
+        $("new-project").value = project;
+      }
     } catch {
-      status(`Images saved to ${project}. Project refresh failed.`);
+      status(`All ${count} images saved to ${project}. Project refresh failed.`);
     }
-  };
-
-  request.onerror = request.ontimeout = () => {
-    status("Upload result unknown. Retry safely; existing image hashes prevent duplication.");
-    finish();
-  };
-
-  request.send(body);
+  } catch (error) {
+    progress.value = 100 * completedBytes / total;
+    $("view-gallery").hidden = completed === 0;
+    status(`${completed}/${count} images confirmed saved. ${selected.length} remain selected. ${error.message}`);
+  } finally {
+    busy = false;
+    renderSelection();
+  }
 });
 
 updateControls();
