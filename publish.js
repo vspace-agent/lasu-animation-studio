@@ -736,6 +736,197 @@ const themeCoverLibraryStatus = $("#theme-cover-library-status");
 let themeCoverLibraryVersion = 0;
 let savedThemeCovers = [];
 
+
+const LIBRARY_COVER_BASE =
+  "https://raw.githubusercontent.com/asopozala-prog/mushroom-lasu-visual-library/main/";
+const libraryCoverProject = $("#library-cover-project");
+const libraryCoverStatus = $("#library-cover-status");
+const libraryCoverImages = $("#library-cover-images");
+let libraryCoverEntries = [];
+let libraryCoverLoaded = false;
+let libraryCoverLoading = false;
+let libraryCoverPending = false;
+
+function validLibraryCoverPath(path) {
+  return typeof path === "string" &&
+    /^images\/Lasu_images\/[a-z0-9][a-z0-9_-]{0,79}\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(path);
+}
+
+function validSelectedCover(path, theme) {
+  return validThemeCoverPath(path, theme) ||
+    (validLibraryCoverPath(path) &&
+      libraryCoverEntries.some(entry => entry.path === path));
+}
+
+function syncLibraryCoverSelection() {
+  for (const button of libraryCoverImages.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(
+      Boolean(coverAsset && button.dataset.path === coverAsset.path)
+    ));
+  }
+}
+
+async function loadLibraryCovers() {
+  if (libraryCoverLoaded || libraryCoverLoading) return;
+
+  libraryCoverLoading = true;
+  libraryCoverStatus.textContent = "Loading Lasu image projects…";
+
+  try {
+    const response = await fetch(LIBRARY_COVER_BASE + "catalog.json", {
+      cache: "no-cache"
+    });
+
+    if (!response.ok) throw new Error("Cannot read the visual library.");
+
+    const catalog = await response.json();
+
+    if (catalog.schema_version !== 1 || !Array.isArray(catalog.assets)) {
+      throw new Error("Unexpected visual catalog format.");
+    }
+
+    libraryCoverEntries = catalog.assets.filter(entry =>
+      validLibraryCoverPath(entry.path) &&
+      entry.sha256 === entry.path.split("/").pop().split(".")[0] &&
+      Number.isSafeInteger(entry.bytes) &&
+      entry.bytes > 0
+    );
+
+    const projects = new Map();
+
+    for (const entry of libraryCoverEntries) {
+      const project = entry.path.split("/")[2];
+      projects.set(project, (projects.get(project) || 0) + 1);
+    }
+
+    libraryCoverProject.replaceChildren(
+      new Option("Choose an image project…", "")
+    );
+
+    for (const [project, count] of [...projects].sort()) {
+      libraryCoverProject.add(new Option(`${project} · ${count} images`, project));
+    }
+
+    libraryCoverProject.disabled = !projects.size;
+    libraryCoverLoaded = true;
+
+    libraryCoverStatus.textContent = projects.size
+      ? `${projects.size} image project(s) available.`
+      : "No Lasu Images projects found.";
+  } catch (error) {
+    libraryCoverStatus.textContent = error.message;
+  } finally {
+    libraryCoverLoading = false;
+  }
+}
+
+libraryCoverProject.addEventListener("change", () => {
+  if (libraryCoverPending ||
+      (coverAsset && validLibraryCoverPath(coverAsset.path))) {
+    clearCoverImage();
+  }
+
+  libraryCoverImages.replaceChildren();
+
+  const project = libraryCoverProject.value;
+  const entries = libraryCoverEntries.filter(
+    entry => entry.path.split("/")[2] === project
+  );
+
+  libraryCoverStatus.textContent = entries.length
+    ? `${entries.length} images · choose one as your cover.`
+    : "Choose a Lasu image project.";
+
+  entries.forEach((entry, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.path = entry.path;
+    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-label", `Select image ${index + 1} from ${project}`);
+
+    const image = document.createElement("img");
+    image.alt = `Image ${index + 1}`;
+    image.loading = "lazy";
+    image.decoding = "async";
+    image.src = LIBRARY_COVER_BASE + entry.path;
+
+    button.append(image);
+    button.addEventListener("click", () => selectLibraryCover(entry, index + 1));
+    libraryCoverImages.append(button);
+  });
+});
+
+async function selectLibraryCover(entry, number) {
+  clearCoverImage();
+
+  const version = coverSelectionVersion;
+  const controller = new AbortController();
+  coverUploadController = controller;
+  libraryCoverPending = true;
+  removeCoverButton.disabled = false;
+  coverStatus.textContent = "Loading original library image…";
+
+  try {
+    const response = await fetch(LIBRARY_COVER_BASE + entry.path, {
+      signal: controller.signal
+    });
+
+    if (!response.ok) throw new Error("Library image download failed.");
+
+    const image = await response.blob();
+
+    if (version !== coverSelectionVersion) return;
+
+    if (image.size !== entry.bytes) {
+      throw new Error("Library image size does not match the catalog.");
+    }
+
+    const checksum = await crypto.subtle.digest(
+      "SHA-256", await image.arrayBuffer()
+    );
+
+    if (version !== coverSelectionVersion) return;
+
+    const digest = Array.from(new Uint8Array(checksum),
+      byte => byte.toString(16).padStart(2, "0")).join("");
+
+    if (digest !== entry.sha256) {
+      throw new Error("Library image checksum does not match the catalog.");
+    }
+
+    coverObjectURL = URL.createObjectURL(image);
+
+    coverPreview.onload = () => {
+      if (version === coverSelectionVersion) coverPreview.hidden = false;
+    };
+
+    coverPreview.onerror = () => {
+      if (version !== coverSelectionVersion) return;
+      clearCoverImage();
+      coverStatus.textContent = "Cannot display the selected library image.";
+    };
+
+    coverAsset = entry;
+    coverPreview.src = coverObjectURL;
+
+    coverStatus.textContent =
+      `Library image ${number} · ${entry.path.split("/")[2]} · Selected`;
+
+    syncLibraryCoverSelection();
+    invalidateReview();
+  } catch (error) {
+    if (version !== coverSelectionVersion) return;
+    coverAsset = null;
+    coverStatus.textContent = error.message;
+    syncLibraryCoverSelection();
+  } finally {
+    if (version === coverSelectionVersion) {
+      libraryCoverPending = false;
+      coverUploadController = null;
+    }
+  }
+}
+
 function currentCoverTheme() {
   const theme = batchSelect.value;
   return /^[a-z0-9_]{1,200}$/.test(theme) ? theme : "";
@@ -863,6 +1054,7 @@ let coverUploadController = null;
 let coverSelectionVersion = 0;
 
 function clearCoverImage() {
+  libraryCoverPending = false;
   coverSelectionVersion++;
   coverUploadController?.abort();
   coverUploadController = null;
@@ -875,6 +1067,7 @@ function clearCoverImage() {
   coverPreview.hidden = true;
   removeCoverButton.disabled = true;
   coverStatus.textContent = "";
+  syncLibraryCoverSelection();
   invalidateReview();
 }
 
@@ -882,7 +1075,10 @@ visualSourceMode.addEventListener("change", () => {
   const coverMode = visualSourceMode.value === "cover";
   $("#cover-image-panel").hidden = !coverMode;
   $("#gif-visual-panel").hidden = coverMode;
-  if (coverMode) loadThemeCovers();
+  if (coverMode) {
+    loadThemeCovers();
+    loadLibraryCovers();
+  }
   invalidateReview();
 });
 
@@ -972,8 +1168,8 @@ function previewManifest(model = selectedModel()) {
   const coverMode = visualSourceMode.value === "cover";
   if (coverMode) {
     if (coverUploadController) throw new Error("Cover upload is still in progress.");
-    if (!coverAsset || !validThemeCoverPath(coverAsset.path, currentCoverTheme())) {
-      throw new Error("Select or upload one cover image for the current audio theme.");
+    if (!coverAsset || !validSelectedCover(coverAsset.path, currentCoverTheme())) {
+      throw new Error("Select a library image, saved theme cover or upload one cover image.");
     }
   } else {
     if (!selectedGifPaths.length) throw new Error("Select at least one GIF.");
@@ -1186,7 +1382,9 @@ async function initialize() {
   }
   try {
     await Promise.all([loadAudio(), loadProjects(), loadYoutubeDestinations()]);
-    if (visualSourceMode.value === "cover") await loadThemeCovers();
+    if (visualSourceMode.value === "cover") {
+      await Promise.all([loadThemeCovers(), loadLibraryCovers()]);
+    }
     refreshPublicationDescription();
     $("#publish-auth").textContent = "Private cloud access enabled.";
     if (activeProductionID) {

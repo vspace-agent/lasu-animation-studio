@@ -10,6 +10,35 @@
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
   <link rel="stylesheet" href="./publish.css?v=88a77c0098bc">
   <script src="./publish.js?v=1fbd57bf9966" defer></script>
+  <style>
+    .library-cover-images {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+      gap: 10px;
+      max-height: 360px;
+      overflow-y: auto;
+      padding: 4px;
+    }
+    .library-cover-images:empty { display: none; }
+    .library-cover-images button {
+      padding: 4px;
+      min-width: 0;
+      border: 2px solid transparent;
+      border-radius: 8px;
+      background: rgba(255,255,255,.55);
+    }
+    .library-cover-images button[aria-pressed="true"] {
+      border-color: #46765a;
+      background: #dcebdc;
+    }
+    .library-cover-images img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      border-radius: 5px;
+    }
+  </style>
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
@@ -73,6 +102,14 @@
         <option value="cover">Single cover image</option>
       </select>
       <div id="cover-image-panel" hidden>
+        <label for="library-cover-project">Lasu Image Project</label>
+        <select id="library-cover-project" disabled>
+          <option value="">Choose an image project…</option>
+        </select>
+        <p id="library-cover-status" role="status" aria-live="polite"></p>
+        <div id="library-cover-images" class="library-cover-images"
+             aria-label="Choose a library cover image"></div>
+        <hr>
         <label for="saved-theme-cover">Saved covers for this audio theme</label>
         <select id="saved-theme-cover" disabled>
           <option value="">Choose a saved cover…</option>
