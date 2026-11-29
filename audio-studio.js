@@ -1,7 +1,7 @@
 // Connect Audio Studio's batch composer to sequential Kaggle generation.
 
 (() => {
-  const apiBase = "https://audio-studio-api-jwu3axpvwq-uc.a.run.app";
+  const apiBase = "https://lasu-audio-api-ne47r3hq3a-uc.a.run.app";
   const pairingAPI = "https://lasu-animation-ne47r3hq3a-uc.a.run.app";
   const DEVICE_KEY = "lasu-device-token";
   const api = path => apiBase + path;
