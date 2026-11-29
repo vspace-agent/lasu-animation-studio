@@ -1,0 +1,32 @@
+[hidden] { display: none !important; }
+.upload-panel form { display: grid; gap: 1rem; }
+.upload-panel label { display: block; }
+.upload-panel select, .upload-panel input:not([type="file"]) {
+  width: 100%; box-sizing: border-box;
+}
+.upload-drop {
+  border: 2px dashed #a8ad9e;
+  border-radius: 12px;
+  padding: 1.5rem;
+  text-align: center;
+}
+.upload-drop input { display: block; max-width: 100%; margin: 1rem auto 0; }
+.upload-previews {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 1rem;
+}
+.upload-previews article {
+  min-width: 0;
+  display: grid;
+  gap: .5rem;
+  padding: .75rem;
+  border: 1px solid #d5d8cc;
+  border-radius: 12px;
+}
+.upload-previews img {
+  width: 100%; aspect-ratio: 1; object-fit: contain;
+}
+.upload-previews p { overflow-wrap: anywhere; margin: 0; }
+#upload-progress { width: 100%; }
+#upload-status { overflow-wrap: anywhere; }

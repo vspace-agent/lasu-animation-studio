@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2f0e9">
+  <title>Lasu · Upload Images</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./upload.css">
+  <script src="./upload.js" defer></script>
+</head>
+<body>
+  <div class="background" aria-hidden="true"></div>
+  <header class="site-header">
+    <span class="studio-label">Mushroom House 🍄 Studio</span>
+    <h1>Lasu 🦩</h1>
+    <p>Upload Images</p>
+  </header>
+  <main class="workspace">
+    <nav class="steps" aria-label="Studio navigation">
+      <a href="./index.html#animate">← Animation Studio</a>
+      <a href="./library.html">🖼️ Library</a>
+      <a href="./upload.html" aria-current="page">Upload Images</a>
+    </nav>
+    <section class="panel upload-panel">
+      <h2>Add to the Visual Library</h2>
+      <p>Save original images permanently in the GitHub visual repository.</p>
+      <form id="pairing-form" hidden>
+        <label for="pairing-code">Device pairing code</label>
+        <input id="pairing-code" autocomplete="one-time-code" maxlength="8" required>
+        <button type="submit">Pair Device</button>
+      </form>
+      <form id="upload-form">
+        <label for="project">Project</label>
+        <select id="project" required disabled>
+          <option value="">Loading projects…</option>
+        </select>
+        <div id="new-project-controls" hidden>
+          <label for="new-project">New project name</label>
+          <input id="new-project" maxlength="80" placeholder="my_new_project">
+        </div>
+        <label id="drop-zone" class="upload-drop">
+          <span>Choose images or drop them here</span>
+          <input id="image-files" type="file" multiple
+                 accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp">
+        </label>
+        <p>PNG, JPEG or WebP · Up to 20 images · 10 MiB each · 25 MiB per batch</p>
+        <div id="preview-grid" class="upload-previews"></div>
+        <p id="selection-summary">No images selected.</p>
+        <button id="submit-upload" type="submit" disabled>Upload Images</button>
+        <progress id="upload-progress" max="100" value="0" hidden></progress>
+      </form>
+      <p id="upload-status" role="status" aria-live="polite"></p>
+      <a id="view-gallery" href="./library.html" hidden>View Visual Library →</a>
+    </section>
+  </main>
+  <footer>Made in Mushroom House 🍄 Studio</footer>
+</body>
+</html>
