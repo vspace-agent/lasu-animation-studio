@@ -154,7 +154,7 @@ async function initialize() {
 
     projectSelect.disabled = false;
     categorySelect.disabled = false;
-    cleanupButton.disabled = false;
+    cleanupButton.disabled = true;
     const previous = localStorage.getItem("lasu-last-project");
     if (previous && Array.from(projectSelect.options).some(option => option.value === previous)) {
       projectSelect.value = previous;
@@ -374,7 +374,7 @@ saveButton.addEventListener("click", async () => {
 
 function setCleaning(value) {
   cleaning = value;
-  cleanupButton.disabled = value;
+  cleanupButton.disabled = true;
   cleanupConfirm.disabled = value;
   cleanupCancel.disabled = value;
   updateSelection();
