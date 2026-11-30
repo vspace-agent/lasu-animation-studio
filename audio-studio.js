@@ -364,7 +364,7 @@ function parseMusicBatchDocument(text) {
     .replace(/[^a-z0-9_-]+/g, "_")
     .replace(/^[_-]+|[_-]+$/g, "");
 
-  if (!batchTheme || batchTheme.length > 60) {
+  if (!batchTheme || batchTheme.length > 80) {
     throw new Error("Invalid batch theme.");
   }
 
