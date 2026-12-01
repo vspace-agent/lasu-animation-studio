@@ -9,6 +9,51 @@ const batchSaveButton = document.querySelector("#batch-save");
 let batchItems = [];
 let batchSaving = false;
 let batchGeneration = 0;
+let batchDraftReady = false;
+let batchOwnsRecoveryLock = false;
+let batchPendingRecovery = false;
+let batchDraftWriting = false;
+let batchDraftError = false;
+let batchDraftWrites = Promise.resolve();
+
+function batchSnapshot() {
+  return {
+    version: 2,
+    stage: "editing",
+    project: selectedProject(),
+    format: document.querySelector("#batch-format").value,
+    items: batchItems.map(item => ({
+      file: item.file,
+      selected: item.selected,
+      duration: item.duration,
+      excluded: item.frames.filter(frame => frame.excluded).map(frame => frame.number)
+    }))
+  };
+}
+
+function batchSaveEditingDraft() {
+  if (!batchDraftReady || batchSaving || batchSubmissionBlocked() || !batchItems.length) {
+    return Promise.resolve();
+  }
+  const snapshot = batchSnapshot();
+  batchDraftWriting = true;
+  batchUpdateSelection();
+  const write = batchDraftWrites.catch(() => {}).then(() => batchWriteDraft(snapshot));
+  batchDraftWrites = write;
+  write.then(() => {
+    if (batchDraftWrites !== write) return;
+    batchDraftWriting = false;
+    batchDraftError = false;
+    batchUpdateSelection();
+  }, error => {
+    if (batchDraftWrites !== write) return;
+    batchDraftWriting = false;
+    batchDraftError = true;
+    batchMessage(`Draft could not be saved: ${error.message}. Keep this tab open.`);
+    batchUpdateSelection();
+  });
+  return write;
+}
 
 function batchMessage(message) {
   batchStatus.textContent = message;
@@ -17,7 +62,8 @@ function batchMessage(message) {
 function batchUpdateSelection() {
   const selected = batchItems.filter((item) => item.selected);
   batchCount.textContent = `${selected.length} of ${batchItems.length} animations selected`;
-  batchSaveButton.disabled = batchSaving || batchSubmissionBlocked() || selected.length === 0;
+  batchSaveButton.disabled = !batchDraftReady || batchDraftWriting ||
+    batchDraftError || batchSaving || batchSubmissionBlocked() || selected.length === 0;
   for (const item of batchItems) {
     item.card.classList.toggle("batch-selected", item.selected);
   }
@@ -51,7 +97,7 @@ function batchCard(item) {
   header.className = "batch-card-header";
   const checkbox = document.createElement("input");
   checkbox.type = "checkbox";
-  checkbox.checked = true;
+  checkbox.checked = item.selected;
   checkbox.id = `batch-select-${item.number}`;
   const label = document.createElement("label");
   label.htmlFor = checkbox.id;
@@ -59,6 +105,7 @@ function batchCard(item) {
   checkbox.addEventListener("change", () => {
     item.selected = checkbox.checked;
     batchUpdateSelection();
+    batchSaveEditingDraft();
   });
   item.checkbox = checkbox;
   header.append(checkbox, label);
@@ -89,19 +136,21 @@ function batchCard(item) {
   const timingText = document.createElement("span");
   timingText.textContent = "Frame duration";
   const timingValue = document.createElement("output");
-  timingValue.textContent = "150 ms";
+  timingValue.textContent = `${item.duration} ms`;
   timing.append(timingText, timingValue);
   const slider = document.createElement("input");
   slider.type = "range";
   slider.min = "50";
   slider.max = "2000";
   slider.step = "25";
-  slider.value = "150";
+  slider.value = String(item.duration);
   slider.addEventListener("input", () => {
     item.duration = Number(slider.value);
     timingValue.textContent = `${item.duration} ms`;
     item.lastTime = 0;
   });
+
+  slider.addEventListener("change", batchSaveEditingDraft);
 
   const editToggle = document.createElement("button");
   editToggle.type = "button";
@@ -120,8 +169,10 @@ function batchCard(item) {
   for (const frame of item.frames) {
     const button = document.createElement("button");
     button.type = "button";
-    button.setAttribute("aria-pressed", "false");
-    button.setAttribute("aria-label", `Frame ${frame.number} included`);
+    button.setAttribute("aria-pressed", String(frame.excluded));
+    button.classList.toggle("excluded", frame.excluded);
+    button.setAttribute("aria-label",
+      `Frame ${frame.number} ${frame.excluded ? "excluded" : "included"}`);
     const thumb = document.createElement("canvas");
     thumb.width = frame.canvas.width;
     thumb.height = frame.canvas.height;
@@ -143,6 +194,7 @@ function batchCard(item) {
       item.index = 0;
       item.lastTime = 0;
       batchDraw(item);
+      batchSaveEditingDraft();
     });
     grid.appendChild(button);
   }
@@ -167,6 +219,7 @@ function batchTick(timestamp) {
 requestAnimationFrame(batchTick);
 
 batchInput.addEventListener("change", async () => {
+  if (!batchDraftReady || batchSaving || batchSubmissionBlocked()) return;
   const files = Array.from(batchInput.files || []);
   if (!files.length) return;
   if (files.length > 15) {
@@ -206,8 +259,9 @@ batchInput.addEventListener("change", async () => {
     const cards = items.map(batchCard);
     batchItems = items;
     batchContainer.replaceChildren(...cards);
+    await batchSaveEditingDraft();
     batchUpdateSelection();
-    batchMessage(`${items.length} independent previews ready. Edit or deselect any animation.`);
+    batchMessage(`${items.length} independent previews saved locally. Edit or deselect any animation.`);
   } catch (error) {
     if (generation === batchGeneration) batchMessage(error.message);
   }
@@ -219,6 +273,7 @@ document.querySelector("#batch-select-all").addEventListener("click", () => {
     item.checkbox.checked = true;
   }
   batchUpdateSelection();
+  batchSaveEditingDraft();
 });
 
 document.querySelector("#batch-select-none").addEventListener("click", () => {
@@ -227,8 +282,13 @@ document.querySelector("#batch-select-none").addEventListener("click", () => {
     item.checkbox.checked = false;
   }
   batchUpdateSelection();
+  batchSaveEditingDraft();
 });
 
+
+for (const selector of ["#batch-format", "#project-select", "#new-project"]) {
+  document.querySelector(selector).addEventListener("change", batchSaveEditingDraft);
+}
 
 const LASU_BACKGROUND_JOB_KEY = "lasu-background-job";
 const LASU_BATCH_STATE_KEY = "lasu-sequential-batch-v1";
@@ -249,7 +309,7 @@ function batchReadState() {
 }
 
 function batchSubmissionBlocked() {
-  if (batchStorageBlocked) return true;
+  if (batchStorageBlocked || batchPendingRecovery) return true;
   try {
     const state = batchReadState();
     return Boolean(state && state.stage !== "completed");
@@ -262,6 +322,39 @@ function batchPersist(state) {
   localStorage.setItem(LASU_BATCH_STATE_KEY, JSON.stringify(state));
 }
 
+async function batchAcknowledgeTerminal(state) {
+  // Persist terminal results before deleting any cloud recovery record.
+  await batchDeleteDraft();
+  for (const entry of state.jobs) {
+    if (entry.acknowledged) continue;
+    const response = await fetch(`${batchJobsURL}/${entry.id}/ack`, {
+      method: "POST",
+      headers: {Authorization: `Bearer ${deviceToken}`}
+    });
+    if (!response.ok) {
+      throw new Error(`Cloud cleanup unavailable (${response.status}).`);
+    }
+    const result = await response.json();
+    if (result.acknowledged !== true) {
+      throw new Error("Cloud cleanup not confirmed.");
+    }
+    entry.acknowledged = true;
+    batchPersist(state);
+  }
+
+  localStorage.removeItem(LASU_BATCH_STATE_KEY);
+  batchPendingRecovery = false;
+  clearInterval(batchPollTimer);
+  batchPollTimer = null;
+  batchInput.disabled = batchSubmissionBlocked();
+  batchMessage(state.terminalSummary +
+    (state.failed ? " Some animations failed. Review the saved results." :
+      " All animations are in Cloud Library.") +
+    " Temporary recovery data cleared.");
+  batchUpdateSelection();
+  await refreshProjects();
+}
+
 function batchStartPolling() {
   if (batchPollTimer) clearInterval(batchPollTimer);
   batchPollTimer = setInterval(batchPollJobs, 5000);
@@ -269,11 +362,18 @@ function batchStartPolling() {
 }
 
 async function batchPollJobs() {
-  if (batchPolling || batchSaving || !deviceToken) return;
+  if (!batchOwnsRecoveryLock || !batchDraftReady ||
+      batchPolling || batchSaving || !deviceToken) return;
   batchPolling = true;
   try {
     const state = batchReadState();
-    if (!state || state.stage === "completed" || !state.jobs.length) return;
+    if (!state || state.stage === "completed" ||
+        state.stage === "submitting" || !state.jobs.length) return;
+
+    if (state.version === 2 && state.stage === "acknowledging") {
+      await batchAcknowledgeTerminal(state);
+      return;
+    }
 
     const jobs = await Promise.all(state.jobs.map(async entry => {
       const response = await fetch(
@@ -307,6 +407,14 @@ async function batchPollJobs() {
     const summary = `Cloud batch: ${completed}/${state.total} saved · ` +
       `${accepted} accepted · ${running} running · ` +
       `${retrying} retrying · ${failed} failed.`;
+
+    if (state.version === 2 && terminal && state.stage === "accepted") {
+      state.stage = "acknowledging";
+      state.terminalSummary = summary;
+      batchPersist(state);
+      await batchAcknowledgeTerminal(state);
+      return;
+    }
 
     if (state.stage === "inspection_required") {
       batchMessage(`${summary} ${state.error} Do not resubmit.`);
@@ -397,12 +505,13 @@ try {
     const legacyTimer = setInterval(checkLegacy, 5000);
     checkLegacy();
   }
-  if (state && state.stage === "submitting") {
+  if (state && state.version !== 2 && state.stage === "submitting") {
     state.stage = "inspection_required";
     state.error = "Submission interrupted; acceptance must be checked before retrying.";
     batchPersist(state);
   }
-  if (state && state.stage !== "completed") {
+  if (state && state.stage !== "completed" &&
+      !(state.version === 2 && state.stage === "submitting")) {
     if (state.jobs.length) batchStartPolling();
     else batchMessage(state.error || "Unconfirmed submission; inspect before retrying.");
   }
@@ -411,15 +520,142 @@ try {
   batchMessage(`Stored batch state unavailable: ${error.message}`);
 }
 
-batchSaveButton.addEventListener("click", async () => {
-  if (batchSaving || batchSubmissionBlocked()) return;
-  const selected = batchItems.filter(item => item.selected);
-  if (!selected.length) {
-    batchMessage("Select at least one animation.");
+
+const batchResumeButton = document.createElement("button");
+batchResumeButton.type = "button";
+batchResumeButton.textContent = "Check cloud and resume";
+batchResumeButton.hidden = true;
+batchSaveButton.after(batchResumeButton);
+
+async function batchResumeSubmission() {
+  if (batchSaving || batchPolling || !batchDraftReady || batchStorageBlocked) return;
+  if (!deviceToken) {
+    batchMessage("Pair this device to resume your saved submission.");
     return;
   }
+  batchSaving = true;
+  batchInput.disabled = true;
+  batchResumeButton.disabled = true;
+  batchUpdateSelection();
+
+  try {
+    const draft = await batchLoadDraft();
+    if (!draft || draft.stage !== "submitting") {
+      throw new Error("Saved submission draft is unavailable.");
+    }
+
+    let state = batchReadState();
+    if (!state || state.submission !== draft.submission) {
+      if (state && state.stage !== "completed") {
+        throw new Error("Another submission requires verification.");
+      }
+      state = {
+        version: 2,
+        submission: draft.submission,
+        project: draft.project,
+        total: draft.items.length,
+        stage: "submitting",
+        jobs: [],
+        started: draft.started
+      };
+      batchPersist(state);
+    }
+
+    for (const group of draft.groups) {
+      if (state.jobs.some(job => job.id === group.id)) continue;
+
+      batchMessage(`Checking cloud acceptance for animations ${group.offset + 1}–${group.offset + group.count}…`);
+      const headers = {Authorization: `Bearer ${deviceToken}`};
+      const status = await fetch(`${batchJobsURL}/${group.id}`, {
+        headers, cache: "no-store"
+      });
+
+      let accepted = false;
+      if (status.ok) {
+        const job = await status.json();
+        if (job.id !== group.id || job.project !== draft.project ||
+            job.total !== group.count ||
+            typeof job.submission_accepted !== "boolean") {
+          throw new Error("Cloud submission identity mismatch.");
+        }
+        accepted = job.submission_accepted;
+      } else if (status.status !== 404) {
+        throw new Error(`Cloud verification unavailable (${status.status}).`);
+      }
+
+      if (!accepted) {
+        const items = draft.items.slice(group.offset, group.offset + group.count);
+        const bytes = items.reduce((sum, item) => sum + item.file.size, 0);
+        if (bytes > 25 * 1024 * 1024) {
+          throw new Error("Upload group exceeds the safe request size.");
+        }
+        const body = new FormData();
+        items.forEach(item => body.append("sheets", item.file, item.file.name));
+        body.append("settings", JSON.stringify(items.map(item => item.settings)));
+        body.append("project", draft.project);
+        body.append("submission_id", group.id);
+
+        batchMessage(`Uploading or resuming animations ${group.offset + 1}–${group.offset + group.count}…`);
+        const response = await fetch(batchJobsURL, {
+          method: "POST", headers, body
+        });
+        if (!response.ok) {
+          throw new Error(`Cloud submission unavailable (${response.status}).`);
+        }
+        const job = await response.json();
+        if (job.id !== group.id || job.total !== group.count ||
+            job.queued !== group.count || job.submission_accepted !== true) {
+          throw new Error("Cloud acceptance not yet confirmed.");
+        }
+      }
+
+      state.jobs.push({id: group.id, count: group.count, offset: group.offset});
+      batchPersist(state);
+    }
+
+    state.stage = "accepted";
+    batchResumeButton.hidden = true;
+    delete state.error;
+    batchPersist(state);
+    await batchDeleteDraft();
+    batchPendingRecovery = false;
+    batchItems = [];
+    batchContainer.replaceChildren();
+    batchInput.value = "";
+    localStorage.setItem(LAST_PROJECT_KEY, state.project);
+    batchResumeButton.hidden = true;
+    batchMessage(`${state.total} animations accepted. Processing continues in the cloud.`);
+  } catch (error) {
+    batchResumeButton.hidden = false;
+    batchMessage(`${error.message} Your submission draft is retained. Use Check cloud and resume.`);
+  } finally {
+    batchSaving = false;
+    batchResumeButton.disabled = false;
+    batchInput.disabled = batchSubmissionBlocked();
+    batchUpdateSelection();
+    try {
+      const state = batchReadState();
+      if (state && ["accepted", "acknowledging"].includes(state.stage)) {
+        batchStartPolling();
+      }
+    } catch (error) {
+      batchStorageBlocked = true;
+      batchMessage(`Stored submission unavailable: ${error.message}`);
+      batchUpdateSelection();
+    }
+  }
+}
+
+batchResumeButton.addEventListener("click", batchResumeSubmission);
+
+batchSaveButton.addEventListener("click", async () => {
+  if (batchSaving || !batchDraftReady || batchDraftWriting ||
+      batchDraftError || batchSubmissionBlocked()) return;
+
+  const selected = batchItems.filter(item => item.selected);
+  if (!selected.length) return;
   if (!deviceToken) {
-    batchMessage("Pair this device before saving to GCS.");
+    batchMessage("Pair this device before saving.");
     return;
   }
   const project = selectedProject();
@@ -437,92 +673,135 @@ batchSaveButton.addEventListener("click", async () => {
       excluded: item.frames.filter(frame => frame.excluded).map(frame => frame.number)
     }
   }));
-
-  const state = {
-    version: 1,
-    project,
-    total: items.length,
-    stage: "submitting",
-    jobs: [],
-    started: new Date().toISOString()
-  };
+  const groups = [];
+  for (let offset = 0; offset < items.length; offset += BATCH_GROUP_SIZE) {
+    groups.push({
+      id: batchNewSubmissionID(),
+      offset,
+      count: Math.min(BATCH_GROUP_SIZE, items.length - offset)
+    });
+  }
 
   batchSaving = true;
   batchInput.disabled = true;
   batchUpdateSelection();
-
   try {
-    batchPersist(state);
-
-    for (let offset = 0; offset < items.length; offset += BATCH_GROUP_SIZE) {
-      const group = items.slice(offset, offset + BATCH_GROUP_SIZE);
-      const bytes = group.reduce((n, item) => n + item.file.size, 0);
-      if (bytes > 25 * 1024 * 1024) {
-        throw new Error("Upload group exceeds the safe request size.");
-      }
-
-      const body = new FormData();
-      group.forEach(item => body.append("sheets", item.file, item.file.name));
-      body.append("settings", JSON.stringify(group.map(item => item.settings)));
-      body.append("project", project);
-
-      state.pendingOffset = offset;
-      batchPersist(state);
-
-      batchMessage(
-        `Uploading animations ${offset + 1}–${offset + group.length} ` +
-        `of ${items.length}. Keep this tab open until all groups are accepted.`
-      );
-
-      const response = await fetch(batchJobsURL, {
-        method: "POST",
-        headers: {Authorization: `Bearer ${deviceToken}`},
-        body
-      });
-
-      if (!response.ok) {
-        const message = await response.text();
-        throw new Error(`Submission failed (${response.status}): ${message.slice(0, 200)}`);
-      }
-
-      const job = await response.json();
-
-      if (!/^[0-9a-f]{32}$/.test(job.id || "")) {
-        throw new Error("Unconfirmed cloud job identity.");
-      }
-
-      state.jobs.push({id: job.id, count: group.length, offset});
-      delete state.pendingOffset;
-      batchPersist(state);
-
-      if (job.total !== group.length ||
-          job.queued !== group.length ||
-          job.status !== "queued") {
-        throw new Error("Cloud job only partially accepted.");
-      }
-    }
-
-    state.stage = "accepted";
-    batchPersist(state);
-    localStorage.setItem(LAST_PROJECT_KEY, project);
-
-    batchMessage(
-      `${items.length} animations queued in ${state.jobs.length} cloud jobs. ` +
-      "You may now close this tab or let your Mac sleep."
-    );
+    await batchDraftWrites;
+    await batchWriteDraft({
+      version: 2,
+      stage: "submitting",
+      submission: batchNewSubmissionID(),
+      project, items, groups,
+      started: new Date().toISOString()
+    });
+    batchPendingRecovery = true;
+    batchResumeButton.hidden = false;
   } catch (error) {
-    state.stage = "inspection_required";
-    state.error = error.message;
-    try {
-      batchPersist(state);
-    } catch {
-      batchStorageBlocked = true;
-    }
-    batchMessage(`Submission paused: ${error.message}. Do not resubmit.`);
-  } finally {
+    batchMessage(`Submission was not started: ${error.message}`);
     batchSaving = false;
     batchInput.disabled = false;
     batchUpdateSelection();
-    if (state.jobs.length) batchStartPolling();
+    return;
   }
+  batchSaving = false;
+  await batchResumeSubmission();
 });
+
+async function batchRestoreDraft() {
+  batchInput.disabled = true;
+  try {
+    const draft = await batchLoadDraft();
+    const state = batchReadState();
+
+    if (draft && draft.stage === "submitting") {
+      if (state && state.submission === draft.submission &&
+          ["accepted", "acknowledging", "completed"].includes(state.stage)) {
+        await batchDeleteDraft();
+      } else {
+        batchPendingRecovery = true;
+        batchResumeButton.hidden = false;
+        batchMessage("Saved submission recovered. Check cloud and resume without selecting files again.");
+        batchDraftReady = true;
+        batchUpdateSelection();
+        return;
+      }
+    } else if (draft && draft.stage === "editing" && !batchSubmissionBlocked()) {
+      const images = await Promise.all(draft.items.map(item => loadImage(item.file)));
+      batchItems = images.map((image, index) => {
+        const saved = draft.items[index];
+        const frames = sliceImage(image, 1);
+        for (const frame of frames) {
+          frame.excluded = saved.excluded.includes(frame.number);
+        }
+        return {
+          number: index + 1,
+          file: saved.file,
+          frames,
+          selected: saved.selected,
+          playing: true,
+          index: 0,
+          duration: saved.duration,
+          lastTime: 0
+        };
+      });
+      batchContainer.replaceChildren(...batchItems.map(batchCard));
+      document.querySelector("#batch-format").value = draft.format;
+      if (deviceToken) await refreshProjects();
+      const select = document.querySelector("#project-select");
+      if (draft.project && Array.from(select.options).some(option => option.value === draft.project)) {
+        select.value = draft.project;
+      } else if (draft.project) {
+        select.value = "__new__";
+        document.querySelector("#new-project").value = draft.project;
+      }
+      document.querySelector("#new-project-controls").hidden = select.value !== "__new__";
+      batchMessage("Saved sprite sheets and animation settings restored.");
+    }
+
+    batchDraftReady = true;
+    batchInput.disabled = batchSubmissionBlocked();
+  } catch (error) {
+    batchDraftError = true;
+    batchMessage(`Local draft recovery unavailable: ${error.message}`);
+  } finally {
+    batchUpdateSelection();
+  }
+}
+
+async function batchAcquireRecoveryLock() {
+  batchInput.disabled = true;
+  batchSaveButton.disabled = true;
+
+  if (!navigator.locks) {
+    batchMessage("This browser cannot safely coordinate submission recovery. Use an updated browser.");
+    return;
+  }
+
+  try {
+    await navigator.locks.request(
+      "lasu-animation-recovery-v2",
+      {mode: "exclusive", ifAvailable: true},
+      async lock => {
+        if (!lock) {
+          batchMessage("Lasu Animation is active in another tab. Close that tab and reload.");
+          return;
+        }
+
+        batchOwnsRecoveryLock = true;
+        await batchRestoreDraft();
+
+        const state = batchReadState();
+        if (state && ["accepted", "acknowledging"].includes(state.stage)) {
+          batchStartPolling();
+        }
+
+        // Hold ownership until this document is destroyed.
+        await new Promise(() => {});
+      }
+    );
+  } catch (error) {
+    batchMessage(`Recovery initialization failed: ${error.message}`);
+  }
+}
+
+batchAcquireRecoveryLock();
