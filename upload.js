@@ -62,7 +62,7 @@ function updateControls() {
         : !valid
           ? "Choose an existing project or enter a new project name."
           : !selected.length
-            ? "Select images to upload."
+            ? "Select files to upload."
             : "";
 
   $("submit-upload").disabled = Boolean(reason);
@@ -148,7 +148,7 @@ function renderSelection() {
     grid.append(card);
   });
   $("selection-summary").textContent =
-    `${selected.length} images · ${(totalBytes() / 1048576).toFixed(2)} MiB · ${splitBatches(selected).length} automatic batches`;
+    `${selected.length} files · ${(totalBytes() / 1048576).toFixed(2)} MiB · ${splitBatches(selected).length} automatic batches`;
   updateControls();
 }
 
@@ -158,7 +158,7 @@ function addFiles(files) {
   $("upload-progress").value = 0;
   const rejected = [];
   for (const file of files) {
-    if (!/\.(png|jpe?g|webp)$/i.test(file.name)
+    if (!/\.(png|jpe?g|webp|gif)$/i.test(file.name)
         || file.size < 1 || file.size > MAX_FILE) {
       rejected.push(file.name);
       continue;
@@ -167,8 +167,8 @@ function addFiles(files) {
   }
   $("view-gallery").hidden = true;
   status(rejected.length
-    ? `Not added: ${rejected.length} unsupported or oversized images. Each image must be PNG, JPEG or WebP and at most 10 MiB.`
-    : "Images ready for review.");
+    ? `Not added: ${rejected.length} unsupported or oversized files. Each file must be PNG, JPEG, WebP or GIF and at most 10 MiB.`
+    : "Images and GIFs ready for review.");
   renderSelection();
 }
 
@@ -253,7 +253,7 @@ function uploadBatch(project, batch, onProgress, onCommit) {
           result.assets.length !== batch.length) {
         reject(new Error(typeof result.detail === "string"
           ? result.detail
-          : "Batch could not be confirmed. Retry safely; duplicate images are not recreated."));
+          : "Batch could not be confirmed. Retry safely; duplicate files are not recreated."));
         return;
       }
 
@@ -261,7 +261,7 @@ function uploadBatch(project, batch, onProgress, onCommit) {
     };
 
     request.onerror = request.ontimeout = request.onabort = () => {
-      reject(new Error("Batch result unknown. Retry safely; existing image hashes prevent duplication."));
+      reject(new Error("Batch result unknown. Retry safely; existing asset hashes prevent duplication."));
     };
 
     request.send(body);
@@ -294,7 +294,7 @@ $("upload-form").addEventListener("submit", async event => {
     for (let index = 0; index < batches.length; index++) {
       const batch = batches[index];
       const bytes = batch.reduce((sum, item) => sum + item.file.size, 0);
-      const label = `Batch ${index + 1}/${batches.length} · ${completed}/${count} images saved`;
+      const label = `Batch ${index + 1}/${batches.length} · ${completed}/${count} files saved`;
 
       status(`${label} · Uploading…`);
 
@@ -326,7 +326,7 @@ $("upload-form").addEventListener("submit", async event => {
     }
 
     progress.value = 100;
-    status(`Saved all ${count} images to ${project}: ${created} new, ${existing} already present.`);
+    status(`Saved all ${count} files to ${project}: ${created} new, ${existing} already present.`);
     $("view-gallery").hidden = false;
 
     try {
@@ -336,12 +336,12 @@ $("upload-form").addEventListener("submit", async event => {
         $("new-project").value = project;
       }
     } catch {
-      status(`All ${count} images saved to ${project}. Project refresh failed.`);
+      status(`All ${count} files saved to ${project}. Project refresh failed.`);
     }
   } catch (error) {
     progress.value = 100 * completedBytes / total;
     $("view-gallery").hidden = completed === 0;
-    status(`${completed}/${count} images confirmed saved. ${selected.length} remain selected. ${error.message}`);
+    status(`${completed}/${count} files confirmed saved. ${selected.length} remain selected. ${error.message}`);
   } finally {
     busy = false;
     renderSelection();

@@ -4,28 +4,28 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f2f0e9">
-  <title>Lasu · Upload Images</title>
+  <title>Lasu · Upload Images &amp; GIFs</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./upload.css">
-  <script src="./upload.js" defer></script>
+  <script src="./upload.js?v=direct-gif-v1" defer></script>
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
   <header class="site-header">
     <span class="studio-label">Mushroom House 🍄 Studio</span>
     <h1>Lasu 🦩</h1>
-    <p>Upload Images</p>
+    <p>Upload Images &amp; GIFs</p>
   </header>
   <main class="workspace">
     <nav class="steps" aria-label="Studio navigation">
       <a href="./index.html#animate">← Animation Studio</a>
       <a href="./library.html">🖼️ Library</a>
         <a href="./audio.html">🎵 Audio Studio</a>
-      <a href="./upload.html" aria-current="page">Upload Images</a>
+      <a href="./upload.html" aria-current="page">Upload Images &amp; GIFs</a>
     </nav>
     <section class="panel upload-panel">
       <h2>Add to the Visual Library</h2>
-      <p>Save original images permanently in the GitHub visual repository.</p>
+      <p>Save original images and GIF animations permanently in the GitHub visual repository.</p>
       <form id="pairing-form" hidden>
         <label for="pairing-code">Device pairing code</label>
         <input id="pairing-code" autocomplete="one-time-code" maxlength="8" required>
@@ -42,14 +42,14 @@
           <small id="project-name-preview" aria-live="polite"></small>
         </div>
         <label id="drop-zone" class="upload-drop">
-          <span>Choose images or drop them here</span>
+          <span>Choose images or GIFs, or drop them here</span>
           <input id="image-files" type="file" multiple
-                 accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp">
+                 accept="image/png,image/jpeg,image/webp,image/gif,.png,.jpg,.jpeg,.webp,.gif">
         </label>
-        <p>PNG, JPEG or WebP · 10 MiB per image · Large selections are uploaded in automatic batches.</p>
+        <p>PNG, JPEG, WebP or GIF · 10 MiB per file · Large selections are uploaded in automatic batches.</p>
         <div id="preview-grid" class="upload-previews"></div>
-        <p id="selection-summary">No images selected.</p>
-        <button id="submit-upload" type="submit" disabled>Upload Images</button>
+        <p id="selection-summary">No files selected.</p>
+        <button id="submit-upload" type="submit" disabled>Upload Images &amp; GIFs</button>
         <p id="upload-readiness" aria-live="polite"></p>
         <progress id="upload-progress" max="100" value="0" hidden></progress>
       </form>
