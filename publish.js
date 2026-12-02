@@ -547,6 +547,7 @@ function trackCount(route) {
 }
 
 function audioSelectionReady() {
+  if (shortMode()) return false;
   return bothMode()
     ? trackCount("turbo") >= 3 && trackCount("sft_lm") >= 3
     : trackCount(selectedModel()) >= 3;
@@ -605,6 +606,10 @@ function updateAudioCount() {
 
 function renderAudio() {
   invalidateReview();
+  if (shortMode()) {
+    reviewButton.disabled = true;
+    return;
+  }
   audioContainer.replaceChildren();
 
   const summary = document.createElement("p");
@@ -1534,6 +1539,7 @@ coverFileInput.addEventListener("change", async () => {
 
 
 function previewManifest(model = selectedModel()) {
+  if (shortMode()) throw new Error("Short publication is not connected yet.");
   const selectedBatches = selectedAudioBatches(model);
   const tracks = selectedBatches.flatMap((batch) => batch.tracks);
   if (new Set(tracks.map(track => track.name)).size < 3) {
@@ -1649,7 +1655,29 @@ batchSelect.addEventListener("change", () => {
   renderAudio();
   if (visualSourceMode.value === "cover") loadThemeCovers();
 });
+function shortMode() {
+  return $("#publishing-preset").value === "short";
+}
+
+const shortAudio = new ShortAudioSelection();
+
+function syncShortMode() {
+  const enabled = shortMode();
+  themePicker.hidden = enabled;
+  document.querySelector('label[for="theme-search"]').hidden = enabled;
+  audioContainer.hidden = enabled;
+  $("#jazz-refiner").hidden = enabled;
+  shortAudio.setActive(enabled);
+  if (enabled) {
+    invalidateReview();
+    reviewButton.disabled = true;
+    setStatus("Short audio preparation. Publication is not connected yet.");
+  }
+}
+
 $("#publishing-preset").addEventListener("change", () => {
+  syncShortMode();
+  if (shortMode()) return;
   descriptionEdited = false;
   if (youtubeChannel.value === DEFAULT_CHANNEL) refreshPlaylistChoices();
   renderAudio();
@@ -1666,6 +1694,7 @@ projectSelect.addEventListener("change", async () => {
 });
 
 reviewButton.addEventListener("click", async () => {
+  if (shortMode()) return;
   if (submissionInProgress || submissionUnconfirmed) return;
   if (activeProductionID) {
     await monitorProduction();

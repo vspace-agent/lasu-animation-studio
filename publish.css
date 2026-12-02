@@ -224,3 +224,22 @@
 .publish-order-list > .publish-group-unit {
   list-style: none;
 }
+
+/* Short audio: reused Piko waveform layout. */
+#wave-editor { margin: 24px 0 8px; }
+#wave-track { position: relative; background: #e8efeb; border-radius: 8px; margin: 18px 12px; }
+#wave-canvas { display: block; width: 100%; height: 150px; }
+#wave-region { position: absolute; top: 0; bottom: 0; background: rgba(57,123,119,.15); pointer-events: none; }
+.wave-handle { position: absolute; top: 0; height: 100%; width: 16px; min-width: 0; padding: 0; transform: translateX(-50%); background: #397b77; border: 2px solid white; border-radius: 5px; cursor: ew-resize; touch-action: none; }
+.trim-fields { display: flex; flex-wrap: wrap; gap: 16px; }
+.trim-fields input { display: block; width: 130px; max-width: 100%; padding: 8px; }
+
+#short-audio-panel[hidden], .theme-picker[hidden],
+label[for="theme-search"][hidden], #audio-tracks[hidden],
+#jazz-refiner[hidden], #wave-editor[hidden] { display: none !important; }
+#short-audio-panel button { min-height: 44px; }
+#short-audio-panel .wave-handle { width: 24px; }
+#short-audio-panel .trim-fields > label { flex: 1 1 120px; min-width: 0; }
+#short-audio-panel .trim-fields input { width: 100%; box-sizing: border-box; }
+.short-audio-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.short-stage-note { font-size: .85rem; }

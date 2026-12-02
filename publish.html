@@ -8,8 +8,10 @@
   <title>Lasu 🦩 · Publishing Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
-  <link rel="stylesheet" href="./publish.css?v=theme-combobox-v1">
-  <script src="./publish.js?v=theme-combobox-v1" defer></script>
+  <link rel="stylesheet" href="./publish.css?v=short-audio-v1">
+  <script src="./short-waveform.js?v=1" defer></script>
+  <script src="./short-audio.js?v=1" defer></script>
+  <script src="./publish.js?v=short-audio-v1" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -66,7 +68,34 @@
         <option value="turbo_long_listen">Turbo long listen</option>
           <option value="sft_lm_review">SFT+LM</option>
         <option value="both">Both · Sequential publication</option>
+        <option value="short">Short</option>
       </select>
+      
+      <div id="short-audio-panel" hidden>
+        <button id="short-paste" type="button">Paste audio</button>
+        <p id="short-audio-status" role="status" aria-live="polite">Copy a recording from the Audio Narrative Library.</p>
+        <audio id="original-player" hidden preload="none"></audio>
+        <div id="wave-editor" hidden>
+        <h3>Trim audio</h3>
+        <div id="wave-track">
+          <canvas id="wave-canvas" width="1000" height="160" aria-label="Audio waveform"></canvas>
+          <div id="wave-region"></div>
+          <button id="wave-start" class="wave-handle" aria-label="Trim start" type="button"></button>
+          <button id="wave-end" class="wave-handle" aria-label="Trim end" type="button"></button>
+        </div>
+        <div class="trim-fields">
+          <label>Start (seconds)<input id="trim-start" type="number" min="0" step="0.01"></label>
+          <label>End (seconds)<input id="trim-end" type="number" min="0" step="0.01"></label>
+        </div>
+        <div class="short-audio-actions">
+          <button id="trim-play" type="button">▶ Preview selection</button>
+          <button id="trim-reset" type="button">Reset trim</button>
+        </div>
+        <p id="trim-status" class="file-label"></p>
+</div>
+        <p class="short-stage-note">Short audio preparation only. Portrait rendering and publication are not connected yet.</p>
+      </div>
+
       <div id="audio-tracks" class="publish-items" aria-live="polite"></div>
       <section id="jazz-refiner" aria-labelledby="jazz-refiner-heading">
         <h3 id="jazz-refiner-heading">Audio Mood Labs</h3>
