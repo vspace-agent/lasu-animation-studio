@@ -14,6 +14,8 @@ class ShortAudioSelection {
     this.refineStatus = document.getElementById("short-refine-status");
     this.refinedPlayer = document.getElementById("short-refined-player");
     this.refinedURL = null;
+    this.refinedBlob = null;
+    this.onSelectionChange = null;
     this.refineRequest = null;
     this.editor = new WaveformEditor(() => this.invalidateRefinement());
     this.preset.addEventListener("change", () => this.invalidateRefinement());
@@ -33,6 +35,8 @@ class ShortAudioSelection {
     this.refinedPlayer.hidden = true;
     if (this.refinedURL) URL.revokeObjectURL(this.refinedURL);
     this.refinedURL = null;
+    this.refinedBlob = null;
+    this.onSelectionChange?.();
     const ready = Boolean(this.active && this.recording && this.editor.selection && !this.button.disabled);
     this.refiner.hidden = !ready;
     this.refineButton.disabled = !ready || !this.preset.value;
@@ -77,6 +81,7 @@ class ShortAudioSelection {
       if (request !== this.refineRequest || request.signal.aborted) return;
       if (!blob.size || !blob.type.startsWith("audio/"))
         throw new Error("Invalid refined audio response.");
+      this.refinedBlob = blob;
       this.refinedURL = URL.createObjectURL(blob);
       this.refinedPlayer.src = this.refinedURL;
       this.refinedPlayer.hidden = false;
@@ -91,6 +96,42 @@ class ShortAudioSelection {
         this.refineButton.disabled = !this.selection || !this.preset.value;
       }
     }
+  }
+
+  async composerSoundtrack() {
+    const selection = this.selection;
+    if (!selection || this.button.disabled)
+      throw new Error("Paste and trim a recording before opening Composer.");
+    if (selection.end - selection.start > 90)
+      throw new Error("Select no more than 90 seconds of source audio.");
+
+    this.editor.stop();
+    this.refinedPlayer.pause();
+
+    let blob, duration;
+    if (selection.refinement) {
+      blob = this.refinedBlob;
+      if (!blob)
+        throw new Error("Prepare the selected Mood Lab preview before opening Composer.");
+      const context = new AudioContext();
+      try {
+        const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+        duration = decoded.duration;
+      } finally {
+        await context.close();
+      }
+      if (blob !== this.refinedBlob)
+        throw new Error("Refinement changed; reopen Composer.");
+    } else {
+      ({blob, duration} = this.editor.exportSelectionWav(64000000));
+    }
+
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 90)
+      throw new Error("The final soundtrack must not exceed 90 seconds. Shorten the selection.");
+    if (JSON.stringify(selection) !== JSON.stringify(this.selection))
+      throw new Error("Audio selection changed; reopen Composer.");
+
+    return {blob, duration, selection, title: this.recording.title || "Short soundtrack"};
   }
 
   get selection() {

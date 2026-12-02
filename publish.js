@@ -212,6 +212,8 @@ function groupVisualUnits(source, target) {
 }
 
 let visualCompositionDraft = null;
+let shortCompositionDraft = null;
+let composerSoundtrack = null;
 let compositionBusy = false;
 let compositionEditVersion = 0;
 const compositionSelect = $("#saved-visual-composition");
@@ -333,6 +335,11 @@ const composerStatus = $("#visual-composer-status");
 function currentComposeSelection() {
   return { schema_version: 1, project: projectSelect.value,
     visual_units: orderedVisualUnits(),
+    ...(shortAudio.active ? {
+      mode: "short",
+      canvas: "1:1",
+      soundtrack_selection: shortAudio.selection
+    } : {}),
     assets: selectedGifPaths.map(path => ({
       path, kind: "gif",
       gif_mode: singleCyclePaths.has(path) ? "single" : "loop"
@@ -342,6 +349,8 @@ function invalidateVisualComposition() {
   compositionEditVersion += 1;
   compositionSelect.value = "";
   visualCompositionDraft = null;
+  shortCompositionDraft = null;
+  composerSoundtrack = null;
   invalidateReview();
   composerStage.hidden = true;
   if (composerWindow && !composerWindow.closed) composerWindow.close();
@@ -1660,9 +1669,43 @@ function shortMode() {
 }
 
 const shortAudio = new ShortAudioSelection();
+let composerReady = false;
+let composerLoadSent = false;
+
+function sendComposerSelection() {
+  if (!composerReady || composerLoadSent || !composerSelection ||
+      !composerWindow || composerWindow.closed ||
+      (composerSelection.mode === "short" && !composerSoundtrack)) return;
+  composerLoadSent = true;
+  composerWindow.postMessage({
+    type: "lasu:compose:load",
+    selection: composerSelection,
+    ...(composerSelection.mode === "short" ? {soundtrack: composerSoundtrack} : {})
+  }, location.origin);
+}
+
+shortAudio.onSelectionChange = () => {
+  shortCompositionDraft = null;
+  composerSoundtrack = null;
+  if (composerSelection?.mode === "short") {
+    if (composerWindow && !composerWindow.closed) composerWindow.close();
+    composerWindow = null;
+    composerSelection = null;
+    composerStage.hidden = true;
+    composerStatus.textContent = "Audio changed; reopen Composer to fit the new soundtrack.";
+  }
+};
 
 function syncShortMode() {
   const enabled = shortMode();
+  if (composerSelection && (composerSelection.mode === "short") !== enabled) {
+    if (composerWindow && !composerWindow.closed) composerWindow.close();
+    composerWindow = null;
+    composerSelection = null;
+    composerSoundtrack = null;
+    composerStage.hidden = true;
+    composerStatus.textContent = "Publishing mode changed; reopen Composer.";
+  }
   themePicker.hidden = enabled;
   document.querySelector('label[for="theme-search"]').hidden = enabled;
   audioContainer.hidden = enabled;
@@ -1814,7 +1857,7 @@ async function initialize() {
 initialize();
 
 // Compose shares the existing Publishing Studio asset selection and order.
-composerButton.addEventListener("click", () => {
+composerButton.addEventListener("click", async () => {
   if (!selectedGifPaths.length || !projectSelect.value) return;
 
   if (composerWindow && !composerWindow.closed) {
@@ -1823,6 +1866,14 @@ composerButton.addEventListener("click", () => {
   }
 
   composerSelection = currentComposeSelection();
+  composerSoundtrack = null;
+  composerReady = false;
+  composerLoadSent = false;
+  if (composerSelection.mode === "short" && !shortAudio.selection) {
+    composerSelection = null;
+    composerStatus.textContent = "Paste and trim a recording before opening Composer.";
+    return;
+  }
   const initialTimeline = visualCompositionDraft ? structuredClone(visualCompositionDraft) : null;
   composerSelection.initialTimeline = initialTimeline;
   composerWindow = window.open("./compose/", "_blank");
@@ -1835,12 +1886,32 @@ composerButton.addEventListener("click", () => {
 
   composerStage.hidden = false;
   composerStatus.textContent = "Opening Composer in a full-width browser tab…";
+  if (composerSelection.mode === "short") {
+    const pendingSelection = composerSelection;
+    const pendingWindow = composerWindow;
+    try {
+      const soundtrack = await shortAudio.composerSoundtrack();
+      if (composerSelection !== pendingSelection || composerWindow !== pendingWindow ||
+          pendingWindow.closed) return;
+      composerSoundtrack = soundtrack;
+      sendComposerSelection();
+    } catch (error) {
+      if (composerWindow === pendingWindow) {
+        pendingWindow.close();
+        composerWindow = null;
+        composerSelection = null;
+        composerStage.hidden = true;
+        composerStatus.textContent = error.message;
+      }
+    }
+  }
 });
 
 $("#close-visual-composer").addEventListener("click", () => {
   if (composerWindow && !composerWindow.closed) composerWindow.close();
   composerWindow = null;
   composerSelection = null;
+  composerSoundtrack = null;
   composerStage.hidden = true;
 });
 
@@ -1851,15 +1922,20 @@ window.addEventListener("message", event => {
   const message = event.data;
 
   if (message?.type === "lasu:compose:ready" && composerSelection) {
-    composerWindow.postMessage(
-      { type: "lasu:compose:load", selection: composerSelection },
-      location.origin
-    );
+    composerReady = true;
+    sendComposerSelection();
   } else if (message?.type === "lasu:compose:loaded") {
     composerStatus.textContent =
       `Compose loaded ${message.count} GIFs in the selected publishing order.`;
   } else if (message?.type === "lasu:compose:error") {
     composerStatus.textContent = message.error || "Compose could not load these assets.";
+    if (composerSelection?.mode === "short") {
+      composerWindow.close();
+      composerWindow = null;
+      composerSelection = null;
+      composerSoundtrack = null;
+      composerStage.hidden = true;
+    }
   } else if (message?.type === "lasu:compose:draft") {
     const draft = message.draft;
 
@@ -1873,6 +1949,17 @@ window.addEventListener("message", event => {
           JSON.stringify(unit.paths) === JSON.stringify(clip.asset_paths || [clip.asset_path])) ||
           !["single", "loop"].includes(clip.gif_mode))) {
       composerStatus.textContent = "Selection changed or invalid; draft rejected.";
+      return;
+    }
+
+    if (composerSelection.mode === "short") {
+      shortCompositionDraft = {
+        timeline: structuredClone(draft),
+        soundtrack: structuredClone(composerSelection.soundtrack_selection),
+        canvas: "1:1"
+      };
+      composerStatus.textContent =
+        `Short timeline received (${draft.clips.length} clips). Saved locally for this session.`;
       return;
     }
 
