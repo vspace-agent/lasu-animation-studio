@@ -159,7 +159,7 @@ const gifIdentityNumbers = new Map();
 
 function gifIdentityNumber(path) {
   if (!gifIdentityNumbers.has(path)) {
-    gifIdentityNumbers.set(path, gifIdentityNumbers.size + 1);
+    gifIdentityNumbers.set(path, Math.max(0, ...gifIdentityNumbers.values()) + 1);
   }
   return gifIdentityNumbers.get(path);
 }
@@ -212,6 +212,116 @@ function groupVisualUnits(source, target) {
 }
 
 let visualCompositionDraft = null;
+let compositionBusy = false;
+let compositionEditVersion = 0;
+const compositionSelect = $("#saved-visual-composition");
+
+function visualDraftSnapshot(visual = null) {
+  const paths = visual ? visual.gif_paths : selectedGifPaths;
+  const timeline = visual ? visual.timeline : visualCompositionDraft;
+  return {
+    schema_version: 1,
+    project: visual ? visual.project : projectSelect.value,
+    gif_paths: [...paths],
+    visual_units: structuredClone(visual ? visual.visual_units : orderedVisualUnits()),
+    gif_identities: Object.fromEntries(paths.map(path => [path, gifIdentityNumber(path)])),
+    timeline: timeline ? {
+      schema_version: 1,
+      project: timeline.project,
+      source_paths: [...timeline.source_paths],
+      clips: structuredClone(timeline.clips),
+      fade_in_seconds: timeline.fade_in_seconds ?? 0,
+      fade_out_seconds: timeline.fade_out_seconds ?? 0
+    } : null
+  };
+}
+
+function publishingTimeline(timeline) {
+  return timeline ? {
+    ...structuredClone(timeline),
+    audio_offset_seconds: 0,
+    audio_speed: 1,
+    audio_volume: 0.8
+  } : null;
+}
+
+async function refreshCompositionLibrary(project, version, selected = "") {
+  const result = await getJSON(`/publishing/compositions?${new URLSearchParams({project})}`);
+  if (version !== visualLoadVersion || project !== projectSelect.value) return;
+  if (result.project !== project || !Array.isArray(result.compositions)) {
+    throw new Error("Invalid composition library response.");
+  }
+  compositionSelect.replaceChildren(new Option("Start fresh", ""));
+  for (const name of result.compositions) {
+    const match = /^composition_([0-9]{2,6})\.json$/.exec(name);
+    if (match) compositionSelect.add(new Option(`Composition ${match[1]}`, name));
+  }
+  compositionSelect.value = selected;
+  compositionSelect.disabled = false;
+}
+
+async function persistVisualComposition(draft, firstOnly) {
+  const response = await fetch(`${API}/publishing/compositions`, {
+    method: "POST",
+    headers: {...headers(), "Content-Type": "application/json"},
+    body: JSON.stringify({draft, first_only: firstOnly})
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.detail || "Composition save failed.");
+  if (!/^composition_[0-9]{2,6}\.json$/.test(result.name)) {
+    throw new Error("Invalid composition save response.");
+  }
+  return result;
+}
+
+compositionSelect.addEventListener("change", async () => {
+  const project = projectSelect.value;
+  const version = visualLoadVersion;
+  const editVersion = compositionEditVersion;
+  const name = compositionSelect.value;
+  const feedback = $("#gif-save-status");
+  if (!name) {
+    gifIdentityNumbers.clear();
+    singleCyclePaths.clear();
+    collapsedGifGroups.clear();
+    applyVisualUnits([]);
+    feedback.textContent = "Fresh composition.";
+    return;
+  }
+  compositionSelect.disabled = true;
+  try {
+    const result = await getJSON(`/publishing/compositions/${encodeURIComponent(name)}?${new URLSearchParams({project})}`);
+    if (version !== visualLoadVersion || project !== projectSelect.value) return;
+    if (editVersion !== compositionEditVersion) throw new Error("Visual selection changed while loading; choose the composition again.");
+    const draft = result.draft;
+    const available = new Set(visualAssets.map(asset => asset.path));
+    if (result.name !== name || draft?.project !== project ||
+        !Array.isArray(draft.gif_paths) || !draft.gif_paths.length ||
+        draft.gif_paths.some(path => !available.has(path))) {
+      throw new Error("Saved composition contains unavailable GIFs; current selection retained.");
+    }
+    gifIdentityNumbers.clear();
+    for (const [path, number] of Object.entries(draft.gif_identities)) {
+      gifIdentityNumbers.set(path, number);
+    }
+    singleCyclePaths.clear();
+    collapsedGifGroups.clear();
+    applyVisualUnits(draft.visual_units);
+    visualCompositionDraft = publishingTimeline(draft.timeline);
+    compositionSelect.value = name;
+    composerStatus.textContent = draft.timeline
+      ? "Saved timeline restored; open Composer to refine."
+      : "Saved playback order restored.";
+    feedback.textContent = "Composition loaded.";
+  } catch (error) {
+    if (version === visualLoadVersion) {
+      compositionSelect.value = "";
+      feedback.textContent = error.message;
+    }
+  } finally {
+    if (version === visualLoadVersion) compositionSelect.disabled = false;
+  }
+});
 const singleCyclePaths = new Set();
 let composerWindow = null;
 let composerSelection = null;
@@ -229,6 +339,8 @@ function currentComposeSelection() {
     })) };
 }
 function invalidateVisualComposition() {
+  compositionEditVersion += 1;
+  compositionSelect.value = "";
   visualCompositionDraft = null;
   invalidateReview();
   composerStage.hidden = true;
@@ -761,11 +873,14 @@ function updateGifSelection() {
       chosen ? String(gifIdentityNumber(card.dataset.path)) : "";
   }
   renderGifOrder();
-  $("#save-gif-selection").disabled = selectedGifPaths.length === 0;
+  $("#save-gif-selection").disabled = compositionBusy || selectedGifPaths.length === 0;
   composerButton.disabled = selectedGifPaths.length === 0;
 }
 
 async function loadVisuals() {
+  compositionSelect.disabled = true;
+  compositionSelect.replaceChildren(new Option("Start fresh", ""));
+  $("#gif-save-status").textContent = "";
   clearVisualPreviews();
   visualAssets = [];
   selectedGifPaths = [];
@@ -783,6 +898,9 @@ async function loadVisuals() {
 
   // The first GIF composer accepts GIFs, not spritesheets or MP4s.
   visualAssets = result.assets.filter((asset) => asset.kind === "gif");
+  refreshCompositionLibrary(project, version).catch(error => {
+    if (version === visualLoadVersion) $("#gif-save-status").textContent = error.message;
+  });
 
   const summary = document.createElement("p");
   summary.textContent =
@@ -1394,48 +1512,25 @@ function previewManifest(model = selectedModel()) {
 }
 
 $("#save-gif-selection").addEventListener("click", async () => {
+  if (compositionBusy || !selectedGifPaths.length || !projectSelect.value) return;
   const button = $("#save-gif-selection");
   const feedback = $("#gif-save-status");
-  const project = projectSelect.value;
-  const gifPaths = [...selectedGifPaths];
-  const visualUnits = orderedVisualUnits();
-  if (!project || !gifPaths.length) {
-    feedback.textContent = "Select at least one GIF before saving.";
-    return;
-  }
+  const draft = visualDraftSnapshot();
+  const version = visualLoadVersion;
+  const editVersion = compositionEditVersion;
+  compositionBusy = true;
   button.disabled = true;
-  feedback.textContent = "Saving ordered selection to private cloud log…";
+  feedback.textContent = "Saving new composition…";
   try {
-    const response = await fetch(`${API}/publishing/selections`, {
-      method: "POST",
-      headers: { ...headers(), "Content-Type": "application/json" },
-      body: JSON.stringify({
-        project,
-        gif_paths: gifPaths,
-        visual_units: visualUnits,
-        audio_theme: batches.find((batch) =>
-          themeKey(batch) === batchSelect.value)?.theme || null,
-        audio_model: null
-      })
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.detail || `Save failed (${response.status}).`);
-    }
-    const saved = await response.json();
-    if (saved.project !== project ||
-        JSON.stringify(saved.gif_paths) !== JSON.stringify(gifPaths) ||
-        JSON.stringify(saved.visual_units) !== JSON.stringify(visualUnits) ||
-        !/^[0-9a-f]{32}$/.test(saved.selection_id)) {
-      throw new Error("Saved selection response did not match the requested order.");
-    }
-    feedback.textContent =
-      `Saved ${gifPaths.length} GIF(s) in order · Log ID: ${saved.selection_id}`;
-    console.info("Lasu publishing selection log:", saved.selection_id);
+    const result = await persistVisualComposition(draft, false);
+    await refreshCompositionLibrary(draft.project, version,
+      editVersion === compositionEditVersion ? result.name : "");
+    if (version === visualLoadVersion) feedback.textContent = `Saved ${result.name}`;
   } catch (error) {
-    feedback.textContent = error.message;
+    if (version === visualLoadVersion) feedback.textContent = error.message;
   } finally {
-    button.disabled = selectedGifPaths.length === 0;
+    compositionBusy = false;
+    button.disabled = !selectedGifPaths.length;
   }
 });
 
@@ -1481,6 +1576,12 @@ reviewButton.addEventListener("click", async () => {
     return;
   }
 
+  const submittedVisual = (submission.manifest || submission.manifests[0]).visual;
+  const firstDraft = submittedVisual.kind === "gif"
+    ? visualDraftSnapshot(submittedVisual) : null;
+  const submittedVersion = visualLoadVersion;
+  const submittedEditVersion = compositionEditVersion;
+
   submissionInProgress = true;
   submissionUnconfirmed = true;
   localStorage.setItem("lasu-submission-unconfirmed", "true");
@@ -1493,7 +1594,11 @@ reviewButton.addEventListener("click", async () => {
     const response = await fetch(`${API}/publishing/automated-productions`, {
       method: "POST",
       headers: {...headers(), "Content-Type": "application/json"},
-      body: JSON.stringify({...submission, approve_youtube_publish: true})
+      body: JSON.stringify({
+        ...submission,
+        approve_youtube_publish: true,
+        visual_composition: firstDraft
+      })
     });
 
     const result = await response.json();
@@ -1513,6 +1618,22 @@ reviewButton.addEventListener("click", async () => {
     localStorage.setItem("lasu-active-automation", activeProductionID);
     submissionUnconfirmed = false;
     localStorage.removeItem("lasu-submission-unconfirmed");
+    if (firstDraft && result.visual_composition) {
+      const saved = result.visual_composition;
+      try {
+        if (saved.error) throw new Error(saved.error);
+        await refreshCompositionLibrary(firstDraft.project, submittedVersion,
+          saved.created && submittedEditVersion === compositionEditVersion
+            ? saved.name : compositionSelect.value);
+        if (saved.created && submittedVersion === visualLoadVersion) {
+          $("#gif-save-status").textContent = `First composition saved: ${saved.name}`;
+        }
+      } catch (error) {
+        if (submittedVersion === visualLoadVersion) {
+          $("#gif-save-status").textContent = `Publication accepted; ${error.message}`;
+        }
+      }
+    }
     await monitorProduction();
   } catch (error) {
     reportSubmissionError(error, "Starting automation", null, null);
@@ -1564,6 +1685,8 @@ composerButton.addEventListener("click", () => {
   }
 
   composerSelection = currentComposeSelection();
+  const initialTimeline = visualCompositionDraft ? structuredClone(visualCompositionDraft) : null;
+  composerSelection.initialTimeline = initialTimeline;
   composerWindow = window.open("./compose/", "_blank");
 
   if (!composerWindow) {
@@ -1603,7 +1726,7 @@ window.addEventListener("message", event => {
     const draft = message.draft;
 
     if (!composerSelection ||
-        JSON.stringify(composerSelection) !== JSON.stringify(currentComposeSelection()) ||
+        JSON.stringify({...composerSelection, initialTimeline: undefined}) !== JSON.stringify(currentComposeSelection()) ||
         draft?.project !== projectSelect.value ||
         JSON.stringify(draft.source_paths) !== JSON.stringify(selectedGifPaths) ||
         !Array.isArray(draft.clips) || !draft.clips.length ||
@@ -1616,6 +1739,8 @@ window.addEventListener("message", event => {
     }
 
     visualCompositionDraft = structuredClone(draft);
+    compositionEditVersion += 1;
+    compositionSelect.value = "";
     invalidateReview();
     composerStatus.textContent =
       `Draft received (${draft.clips.length} clips). Local timeline refinement saved in this page.`;

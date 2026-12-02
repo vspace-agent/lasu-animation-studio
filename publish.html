@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
   <link rel="stylesheet" href="./publish.css?v=gif-identities-v1">
-  <script src="./publish.js?v=gif-identities-v1" defer></script>
+  <script src="./publish.js?v=visual-compositions-v1" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -129,11 +129,15 @@
       <div id="gif-visual-panel">
       <label for="visual-project">Lasu cloud project</label>
       <select id="visual-project" disabled><option value="">Choose a project…</option></select>
+      <label for="saved-visual-composition">Composition draft</label>
+      <select id="saved-visual-composition" disabled>
+        <option value="">Start fresh</option>
+      </select>
       <div id="visual-assets" class="publish-items" aria-live="polite"></div>
       <h3 id="visual-order-count">0 GIF(s) selected · playback order</h3>
       <p>Drag one playback unit onto another to group them, or use Group ↑. Each group member plays one complete cycle in order. GIF numbers match the previews and remain fixed during editing.</p>
       <ol id="visual-order" class="publish-order-list" aria-live="polite"></ol>
-      <button id="save-gif-selection" type="button" disabled>Save ordered GIF selection</button>
+      <button id="save-gif-selection" type="button" disabled>Save as new composition</button>
       <p id="gif-save-status" role="status" aria-live="polite"></p>
       <button id="open-visual-composer" type="button" disabled>Open Composer in new tab</button>
       <p id="visual-composer-status" role="status" aria-live="polite"></p>
