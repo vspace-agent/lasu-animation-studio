@@ -137,13 +137,49 @@
   border-color: #668977;
 }
 
-/* Local keyword filtering for the shared audio archive. */
+/* Single searchable story-theme control. */
+.theme-picker { position: relative; margin-bottom: .75rem; min-width: 0; }
+#audio-batch[hidden], .theme-results[hidden] { display: none !important; }
 .theme-search {
   box-sizing: border-box;
   width: 100%;
-  margin-bottom: 0.5rem;
+  min-width: 0;
+  min-height: 44px;
+  padding: .7rem .85rem;
+  border: 1px solid #b8cbc5;
+  border-radius: .65rem;
+  background: #fff;
+  color: inherit;
   font: inherit;
+  font-size: max(16px, 1em);
 }
+.theme-results {
+  position: absolute;
+  top: calc(100% - 1.1rem);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  max-height: min(18rem, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: #fff;
+  border: 1px solid #b8cbc5;
+  border-radius: .65rem;
+  box-shadow: 0 6px 18px #344c4520;
+}
+.theme-option, .theme-empty {
+  padding: .7rem .85rem;
+  min-height: 44px;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.theme-option { cursor: pointer; }
+.theme-option:hover, .theme-option.theme-active {
+  background: #e4efea;
+}
+.theme-option[aria-selected="true"] { font-weight: 600; }
+.theme-picker small { display: block; margin-top: .3rem; }
+
 
 .publish-ordered-gif { flex-wrap: wrap; }
 .publish-ordered-gif > ol {

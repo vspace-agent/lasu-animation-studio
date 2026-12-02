@@ -618,68 +618,177 @@ function renderAudio() {
   refreshPublicationDescription();
 }
 
-// Filter the loaded catalog locally; typing never triggers network requests.
+// Searchable story-theme selector; retain the canonical select for existing consumers.
+const themePicker = document.createElement("div");
+themePicker.className = "theme-picker";
+batchSelect.before(themePicker);
+batchSelect.hidden = true;
+
 const themeSearch = document.createElement("input");
+themeSearch.id = "theme-search";
 themeSearch.type = "search";
-themeSearch.placeholder = "Search themes by keywords…";
-themeSearch.setAttribute("aria-label", "Search story themes");
+themeSearch.placeholder = "Search or choose a story theme…";
 themeSearch.autocomplete = "off";
 themeSearch.className = "theme-search";
-batchSelect.before(themeSearch);
+themeSearch.disabled = true;
+themeSearch.setAttribute("role", "combobox");
+themeSearch.setAttribute("aria-autocomplete", "list");
+themeSearch.setAttribute("aria-expanded", "false");
+themeSearch.setAttribute("aria-controls", "theme-results");
+
+const themeResults = document.createElement("div");
+themeResults.id = "theme-results";
+themeResults.className = "theme-results";
+themeResults.setAttribute("role", "listbox");
+themeResults.setAttribute("aria-label", "Available story themes");
+themeResults.hidden = true;
 
 const themeSearchStatus = document.createElement("small");
 themeSearchStatus.setAttribute("role", "status");
-batchSelect.after(themeSearchStatus);
+themePicker.append(themeSearch, themeResults, themeSearchStatus);
 
-function renderThemeOptions(query = "") {
+let themeCatalog = [];
+let themeMatches = [];
+let activeThemeIndex = -1;
+
+function selectedThemeLabel() {
+  return themeCatalog.find(item => item.key === batchSelect.value)?.name || "";
+}
+
+function closeThemeResults() {
+  themeResults.hidden = true;
+  themeSearch.setAttribute("aria-expanded", "false");
+  themeSearch.removeAttribute("aria-activedescendant");
+  activeThemeIndex = -1;
+  themeSearch.value = selectedThemeLabel();
+}
+
+function selectTheme(key) {
   const previous = batchSelect.value;
-  const keywords = query.toLowerCase().trim().split(/\\s+/).filter(Boolean);
-  const themes = new Map();
+  batchSelect.value = key;
+  closeThemeResults();
+  if (previous !== batchSelect.value) {
+    batchSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+}
 
+function highlightTheme(index) {
+  activeThemeIndex = index;
+  const options = [...themeResults.querySelectorAll('[role="option"]')];
+  options.forEach((option, i) => {
+    option.classList.toggle("theme-active", i === index);
+  });
+  const active = options[index];
+  if (active) {
+    themeSearch.setAttribute("aria-activedescendant", active.id);
+    active.scrollIntoView({ block: "nearest" });
+  } else {
+    themeSearch.removeAttribute("aria-activedescendant");
+  }
+}
+
+function showThemeResults(query = "") {
+  const keywords = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  themeMatches = themeCatalog.filter(item =>
+    keywords.every(word => item.searchable.includes(word))
+  );
+  themeResults.replaceChildren();
+  themeMatches.forEach((item, index) => {
+    const option = document.createElement("div");
+    option.id = `theme-option-${index}`;
+    option.className = "theme-option";
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(item.key === batchSelect.value));
+    option.textContent = item.name;
+    option.addEventListener("mousedown", event => event.preventDefault());
+    option.addEventListener("click", () => selectTheme(item.key));
+    themeResults.append(option);
+  });
+  if (!themeMatches.length) {
+    const empty = document.createElement("div");
+    empty.className = "theme-empty";
+    empty.textContent = "No matching themes";
+    themeResults.append(empty);
+  }
+  themeResults.hidden = false;
+  themeSearch.setAttribute("aria-expanded", "true");
+  themeSearchStatus.textContent = `${themeMatches.length} of ${themeCatalog.length} themes`;
+  highlightTheme(-1);
+}
+
+function renderThemeOptions() {
+  const previous = batchSelect.value;
+  const themes = new Map();
   for (const batch of batches) {
     const key = themeKey(batch);
     if (!themes.has(key)) themes.set(key, batch);
   }
-
-  batchSelect.replaceChildren(new Option("Choose a story theme", ""));
-  let matches = 0;
-
-  for (const [key, batch] of [...themes.entries()].sort(
+  themeCatalog = [...themes.entries()].sort(
     (a, b) => a[0].localeCompare(b[0])
-  )) {
+  ).map(([key, batch]) => {
     const name = batch.theme
       ? batch.theme.replaceAll("_", " ")
       : `Untitled batch · ${batch.id.replace("studio_batch_", "").slice(0, 8)}`;
-
-    const searchable = `${name} ${key}`.toLowerCase();
-    if (!keywords.every(word => searchable.includes(word))) continue;
-
-    batchSelect.add(new Option(name, key));
-    matches += 1;
-  }
-
-  batchSelect.disabled = matches === 0;
-  themeSearchStatus.textContent = `${matches} of ${themes.size} themes`;
-  if ([...batchSelect.options].some(option => option.value === previous)) {
-    batchSelect.value = previous;
-  } else {
-    batchSelect.value = "";
-  }
+    return { key, name, searchable: `${name} ${key}`.toLowerCase() };
+  });
+  batchSelect.replaceChildren(new Option("Choose a story theme", ""));
+  themeCatalog.forEach(item => batchSelect.add(new Option(item.name, item.key)));
+  batchSelect.value = themeCatalog.some(item => item.key === previous) ? previous : "";
+  batchSelect.disabled = !themeCatalog.length;
+  themeSearch.disabled = !themeCatalog.length;
+  themeSearchStatus.textContent = `${themeCatalog.length} themes`;
+  closeThemeResults();
 }
 
+themeSearch.addEventListener("focus", () => {
+  themeSearch.select();
+  showThemeResults();
+});
+themeSearch.addEventListener("click", () => {
+  if (themeResults.hidden) showThemeResults();
+});
 themeSearch.addEventListener("input", () => {
-  const previous = batchSelect.value;
-  renderThemeOptions(themeSearch.value);
-
-  if (batchSelect.value !== previous) {
-    batchSelect.dispatchEvent(new Event("change"));
+  if (batchSelect.value && themeSearch.value !== selectedThemeLabel()) {
+    batchSelect.value = "";
+    batchSelect.dispatchEvent(new Event("change", { bubbles: true }));
   }
+  showThemeResults(themeSearch.value);
+});
+themeSearch.addEventListener("keydown", event => {
+  if (event.isComposing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeThemeResults();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (themeResults.hidden) showThemeResults();
+    if (!themeMatches.length) return;
+    const next = activeThemeIndex < 0
+      ? (event.key === "ArrowDown" ? 0 : themeMatches.length - 1)
+      : (activeThemeIndex + (event.key === "ArrowDown" ? 1 : -1)
+         + themeMatches.length) % themeMatches.length;
+    highlightTheme(next);
+  } else if (event.key === "Enter" && !themeResults.hidden) {
+    event.preventDefault();
+    const item = themeMatches[activeThemeIndex] ||
+      (themeMatches.length === 1 ? themeMatches[0] : null);
+    if (item) selectTheme(item.key);
+  } else if (event.key === "Tab") {
+    closeThemeResults();
+  }
+});
+document.addEventListener("pointerdown", event => {
+  if (!themePicker.contains(event.target)) closeThemeResults();
+});
+themePicker.addEventListener("focusout", event => {
+  if (!themePicker.contains(event.relatedTarget) &&
+      !themeResults.matches(":hover")) closeThemeResults();
 });
 
 async function loadAudio() {
   const result = await getJSON("/audio/batches");
   batches = result.batches;
-  renderThemeOptions(themeSearch.value);
+  renderThemeOptions();
 
   if (batches.length) {
     renderAudio();
