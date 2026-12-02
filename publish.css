@@ -161,3 +161,30 @@
   flex: 1;
   overflow-wrap: anywhere;
 }
+
+/* Stable GIF identities and group headings independent of playback position. */
+.publish-order-list > .publish-group-unit > .publish-order-label {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  order: -2;
+}
+.publish-order-list > .publish-ordered-gif:not(.publish-group-unit) > .publish-order-label {
+  min-width: 6rem;
+}
+.publish-group-unit > ol {
+  box-sizing: border-box;
+  padding-left: .5rem;
+}
+.publish-group-unit > ol > li > .publish-order-number {
+  flex: 0 0 1.5rem;
+}
+
+.publish-order-list > .publish-group-unit > .publish-order-number {
+  display: none;
+}
+.publish-order-list > .publish-group-unit {
+  list-style: none;
+}

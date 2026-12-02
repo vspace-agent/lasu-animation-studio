@@ -155,6 +155,14 @@ const status = $("#publish-status");
 let batches = [];
 let visualAssets = [];
 let selectedGifPaths = [];
+const gifIdentityNumbers = new Map();
+
+function gifIdentityNumber(path) {
+  if (!gifIdentityNumbers.has(path)) {
+    gifIdentityNumbers.set(path, gifIdentityNumbers.size + 1);
+  }
+  return gifIdentityNumbers.get(path);
+}
 let gifGroups = [];
 const collapsedGifGroups = new Set();
 const groupCycleModes = new Map();
@@ -632,10 +640,13 @@ function renderGifOrder() {
 
     const number = document.createElement("strong");
     number.className = "publish-order-number";
-    number.textContent = String(index + 1);
+    number.textContent = grouped ? "G" : String(gifIdentityNumber(path));
+    number.title = grouped ? "GIF group" : "Stable GIF identity";
     const name = document.createElement("span");
     name.className = "publish-order-label";
-    name.textContent = grouped ? `Group · ${unit.paths.length} GIFs`
+    if (grouped) item.classList.add("publish-group-unit");
+    name.textContent = grouped
+      ? `Group · GIFs ${unit.paths.map(gifIdentityNumber).join(", ")}`
       : `${path.split("/").pop().slice(0, 12)}…`;
     name.title = unit.paths.join("\\n");
 
@@ -697,6 +708,9 @@ function renderGifOrder() {
         unit.paths.forEach((member, position) => {
           const row = document.createElement("li");
           const label = document.createElement("span");
+          const identity = document.createElement("strong");
+          identity.className = "publish-order-number";
+          identity.textContent = String(gifIdentityNumber(member));
           label.textContent = `${member.split("/").pop().slice(0, 12)}… · 1 cycle`;
           label.title = member;
           function moveMember(to) {
@@ -704,7 +718,7 @@ function renderGifOrder() {
             unit.paths.splice(to, 0, moved);
             applyVisualUnits(units);
           }
-          row.append(label,
+          row.append(identity, label,
             button("↑", "Move group member earlier",
               () => moveMember(position - 1), position === 0),
             button("↓", "Move group member later",
@@ -719,6 +733,8 @@ function renderGifOrder() {
 }
 
 function updateGifSelection() {
+  // Assign identities before rendering; playback order never renumbers a GIF.
+  selectedGifPaths.forEach(gifIdentityNumber);
   const retainedModes = new Map();
   gifGroups = gifGroups.map(group => {
     const retained = group.filter(path => selectedGifPaths.includes(path));
@@ -742,7 +758,7 @@ function updateGifSelection() {
     card.classList.toggle("selected", chosen);
     card.querySelector('input[type="checkbox"]').checked = chosen;
     card.querySelector(".publish-card-order").textContent =
-      chosen ? String(index + 1) : "";
+      chosen ? String(gifIdentityNumber(card.dataset.path)) : "";
   }
   renderGifOrder();
   $("#save-gif-selection").disabled = selectedGifPaths.length === 0;
@@ -753,6 +769,7 @@ async function loadVisuals() {
   clearVisualPreviews();
   visualAssets = [];
   selectedGifPaths = [];
+  gifIdentityNumbers.clear();
   gifGroups = [];
   collapsedGifGroups.clear();
   groupCycleModes.clear();
@@ -769,7 +786,7 @@ async function loadVisuals() {
 
   const summary = document.createElement("p");
   summary.textContent =
-    `${visualAssets.length} GIF(s) available · select in playback order`;
+    `${visualAssets.length} GIF(s) available · select in playback order; GIF numbers remain fixed while editing`;
   visualContainer.append(summary);
 
   const grid = document.createElement("div");
