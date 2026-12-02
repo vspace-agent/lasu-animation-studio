@@ -8,9 +8,9 @@
   <title>Lasu 🦩 · Publishing Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
-  <link rel="stylesheet" href="./publish.css?v=short-audio-v1">
-  <script src="./short-waveform.js?v=1" defer></script>
-  <script src="./short-audio.js?v=archive-lookup-v2" defer></script>
+  <link rel="stylesheet" href="./publish.css?v=short-refinement-v1">
+  <script src="./short-waveform.js?v=short-refinement-v1" defer></script>
+  <script src="./short-audio.js?v=short-refinement-v1" defer></script>
   <script src="./publish.js?v=short-audio-v1" defer></script>
   <style>
     .library-cover-images {
@@ -80,8 +80,14 @@
         <div id="wave-track">
           <canvas id="wave-canvas" width="1000" height="160" aria-label="Audio waveform"></canvas>
           <div id="wave-region"></div>
+          <div id="wave-playhead" aria-hidden="true"></div>
           <button id="wave-start" class="wave-handle" aria-label="Trim start" type="button"></button>
           <button id="wave-end" class="wave-handle" aria-label="Trim end" type="button"></button>
+        </div>
+        <div class="wave-position">
+          <label for="wave-seek">Playback position</label>
+          <input id="wave-seek" type="range" min="0" max="0" step="0.01" value="0" disabled>
+          <output id="wave-time">0.00 / 0.00 s</output>
         </div>
         <div class="trim-fields">
           <label>Start (seconds)<input id="trim-start" type="number" min="0" step="0.01"></label>
@@ -93,6 +99,35 @@
         </div>
         <p id="trim-status" class="file-label"></p>
 </div>
+        
+        <section id="short-refiner" hidden>
+          <h3>Audio Mood Labs</h3>
+          <label for="short-refiner-preset">Refinement rule</label>
+          <select id="short-refiner-preset">
+        <option value="">Original · no refinement</option>
+        <optgroup label="Ambient Mood Lab 01">
+        <option value="lab01_01_darker">After Sunset</option>
+        <option value="lab01_02_softer">Velvet Morning</option>
+        <option value="lab01_03_spacious">The Empty Gallery</option>
+        <option value="lab01_04_mysterious">Behind the Mist</option>
+        </optgroup>
+        <optgroup label="Ambient Mood Lab 02">
+        <option value="lab02_01_deep_water">Deep Water</option>
+        <option value="lab02_02_behind_curtains">Behind Curtains</option>
+        <option value="lab02_03_endless_hall">Endless Hall</option>
+        <option value="lab02_04_reversed_dream">Reversed Dream</option>
+        </optgroup>
+        <optgroup label="Ambient Mood Lab 03">
+        <option value="lab03_05_clockwork_garden">Clockwork Garden</option>
+        <option value="lab03_06_submerged_cathedral">Submerged Cathedral</option>
+        <option value="lab03_07_haunted_transmission">Haunted Transmission</option>
+        <option value="lab03_08_orbiting_starlight">Orbiting Starlight</option>
+        </optgroup>
+      </select>
+          <button id="short-refine-preview" type="button" disabled>Prepare refined preview</button>
+          <p id="short-refine-status" role="status" aria-live="polite"></p>
+          <audio id="short-refined-player" controls preload="none" hidden></audio>
+        </section>
         <p class="short-stage-note">Short audio preparation only. Portrait rendering and publication are not connected yet.</p>
       </div>
 

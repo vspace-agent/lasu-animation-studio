@@ -7,6 +7,19 @@ class WaveformEditor {
     this.buffer = null;
     this.context = null;
     this.player = null;
+    this.position = 0;
+    this.frame = 0;
+    this.playRequest = 0;
+    this.playOffset = 0;
+    this.playStarted = 0;
+    this.playEnd = 0;
+    this.el("wave-seek").addEventListener("input", e =>
+      this.seek(Number(e.target.value)));
+    this.el("wave-canvas").addEventListener("click", e => {
+      if (!this.buffer) return;
+      const rect = this.el("wave-canvas").getBoundingClientRect();
+      this.seek((e.clientX - rect.left) / rect.width * this.buffer.duration);
+    });
     this.start = 0;
     this.end = 0;
     for (const edge of ["start", "end"]) {
@@ -34,6 +47,7 @@ class WaveformEditor {
       this.stop();
       this.start = 0;
       this.end = this.buffer.duration;
+      this.position = 0;
       this.render();
     };
     this.el("trim-play").onclick = () => this.preview().catch(e =>
@@ -43,6 +57,8 @@ class WaveformEditor {
     const version = ++this.version;
     this.stop();
     this.buffer = null;
+    this.position = 0;
+    this.updatePosition();
     this.el("wave-editor").hidden = false;
     this.el("trim-status").textContent = "Decoding waveform…";
     this.el("trim-play").disabled = true;
@@ -65,6 +81,7 @@ class WaveformEditor {
       this.buffer = buffer;
       this.start = 0;
       this.end = buffer.duration;
+      this.position = 0;
       this.draw();
       this.el("trim-reset").disabled = false;
       this.render();
@@ -118,6 +135,7 @@ class WaveformEditor {
     this.el("trim-start").max = duration;
     this.el("trim-end").max = duration;
     this.el("trim-play").disabled = false;
+    this.updatePosition();
     this.el("trim-status").textContent =
       `${(this.end - this.start).toFixed(2)} s selected / ${duration.toFixed(2)} s`;
     this.onChange();
@@ -172,29 +190,76 @@ class WaveformEditor {
   get selection() {
     return this.buffer ? {start: this.start, end: this.end} : null;
   }
+  updatePosition() {
+    const duration = this.buffer?.duration || 0;
+    this.position = Math.max(0, Math.min(this.position, duration));
+    const seek = this.el("wave-seek");
+    seek.disabled = !duration;
+    seek.max = duration;
+    seek.value = this.position;
+    this.el("wave-playhead").style.left =
+      (duration ? this.position / duration * 100 : 0) + "%";
+    this.el("wave-time").textContent =
+      `${this.position.toFixed(2)} / ${duration.toFixed(2)} s`;
+  }
+  tick() {
+    if (!this.player) return;
+    this.position = Math.min(this.playEnd,
+      this.playOffset + this.context.currentTime - this.playStarted);
+    this.updatePosition();
+    this.frame = requestAnimationFrame(() => this.tick());
+  }
+  seek(position) {
+    if (!this.buffer || !Number.isFinite(position)) return;
+    const wasPlaying = Boolean(this.player);
+    this.stop();
+    this.position = Math.max(0, Math.min(position, this.buffer.duration));
+    this.updatePosition();
+    if (wasPlaying && this.position >= this.start && this.position < this.end)
+      this.preview().catch(e => this.el("trim-status").textContent = e.message);
+  }
   stop() {
+    this.playRequest++;
+    cancelAnimationFrame(this.frame);
     if (this.player) {
-      try { this.player.stop(); } catch {}
+      this.position = Math.min(this.playEnd,
+        this.playOffset + this.context.currentTime - this.playStarted);
+      const player = this.player;
       this.player = null;
+      player.onended = null;
+      try { player.stop(); } catch {}
+      player.disconnect();
     }
+    this.updatePosition();
     this.el("trim-play").textContent = "▶ Preview selection";
   }
   async preview() {
     if (this.player) return this.stop();
     if (!this.buffer) return;
+    const request = ++this.playRequest;
     const version = this.version;
     const buffer = this.buffer;
     await this.context.resume();
-    if (version !== this.version || buffer !== this.buffer || this.player) return;
+    if (request !== this.playRequest || version !== this.version ||
+        buffer !== this.buffer || this.player) return;
     this.el("original-player").pause();
+    const offset = this.position >= this.start && this.position < this.end
+      ? this.position : this.start;
     const player = this.context.createBufferSource();
-    player.buffer = this.buffer;
+    player.buffer = buffer;
     player.connect(this.context.destination);
     this.player = player;
+    this.playOffset = offset;
+    this.playStarted = this.context.currentTime;
+    this.playEnd = this.end;
     player.onended = () => {
-      if (this.player === player) this.stop();
+      if (this.player !== player) return;
+      this.stop();
+      this.position = this.end;
+      this.updatePosition();
     };
-    player.start(0, this.start, this.end - this.start);
+    player.start(0, offset, this.end - offset);
     this.el("trim-play").textContent = "■ Stop preview";
+    this.tick();
   }
 }

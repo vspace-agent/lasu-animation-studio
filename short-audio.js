@@ -8,14 +8,95 @@ class ShortAudioSelection {
     this.active = false;
     this.version = 0;
     this.recording = null;
-    this.editor = new WaveformEditor(() => {});
+    this.refiner = document.getElementById("short-refiner");
+    this.preset = document.getElementById("short-refiner-preset");
+    this.refineButton = document.getElementById("short-refine-preview");
+    this.refineStatus = document.getElementById("short-refine-status");
+    this.refinedPlayer = document.getElementById("short-refined-player");
+    this.refinedURL = null;
+    this.refineRequest = null;
+    this.editor = new WaveformEditor(() => this.invalidateRefinement());
+    this.preset.addEventListener("change", () => this.invalidateRefinement());
+    this.refineButton.addEventListener("click", () => this.refine());
+    this.refinedPlayer.addEventListener("play", () => this.editor.stop());
+    document.getElementById("trim-play").addEventListener("click",
+      () => this.refinedPlayer.pause(), true);
     this.button.addEventListener("click", () => this.paste());
+  }
+
+  invalidateRefinement() {
+    this.refineRequest?.abort();
+    this.refineRequest = null;
+    this.refinedPlayer.pause();
+    this.refinedPlayer.removeAttribute("src");
+    this.refinedPlayer.load();
+    this.refinedPlayer.hidden = true;
+    if (this.refinedURL) URL.revokeObjectURL(this.refinedURL);
+    this.refinedURL = null;
+    const ready = Boolean(this.active && this.recording && this.editor.selection && !this.button.disabled);
+    this.refiner.hidden = !ready;
+    this.refineButton.disabled = !ready || !this.preset.value;
+    if (ready && this.editor.end - this.editor.start > 180) {
+      this.refineButton.disabled = true;
+      this.refineStatus.textContent = "Select no more than 180 seconds for refinement.";
+      return;
+    }
+    this.refineStatus.textContent = this.preset.value && ready
+      ? "Prepare a new preview after changing the trim or refinement."
+      : "";
+  }
+
+  async refine() {
+    if (this.refineButton.disabled || !this.selection || !this.preset.value) return;
+    this.invalidateRefinement();
+    const selection = this.selection;
+    const preset = this.preset.value;
+    const request = new AbortController();
+    this.refineRequest = request;
+    this.refineButton.disabled = true;
+    this.editor.stop();
+    this.refineStatus.textContent = "Applying Mood Lab to the selected passage…";
+    try {
+      const url = new URL(this.recording.url);
+      const [, owner, repository, branch, ...relative] = url.pathname.split("/");
+      if (owner !== "asopozala-prog" || branch !== "main")
+        throw new Error("Unsupported recording source.");
+      const path = `github/${repository}/${relative.join("/")}`;
+      const query = new URLSearchParams({
+        path, preset, start: selection.start, end: selection.end
+      });
+      const response = await fetch(`${API}/audio/short/refinement?${query}`, {
+        headers: headers(), signal: request.signal, cache: "no-store"
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(typeof error.detail === "string" ? error.detail :
+          `Refinement unavailable (HTTP ${response.status}).`);
+      }
+      const blob = await response.blob();
+      if (request !== this.refineRequest || request.signal.aborted) return;
+      if (!blob.size || !blob.type.startsWith("audio/"))
+        throw new Error("Invalid refined audio response.");
+      this.refinedURL = URL.createObjectURL(blob);
+      this.refinedPlayer.src = this.refinedURL;
+      this.refinedPlayer.hidden = false;
+      this.refineStatus.textContent =
+        "Refined preview ready. Effects may change the clip duration. Original audio is unchanged.";
+    } catch (error) {
+      if (request === this.refineRequest && !request.signal.aborted)
+        this.refineStatus.textContent = error.message;
+    } finally {
+      if (request === this.refineRequest) {
+        this.refineRequest = null;
+        this.refineButton.disabled = !this.selection || !this.preset.value;
+      }
+    }
   }
 
   get selection() {
     const trim = this.editor.selection;
     return this.active && this.recording && trim
-      ? {recording_id: this.recording.id, start: trim.start, end: trim.end}
+      ? {recording_id: this.recording.id, start: trim.start, end: trim.end, refinement: this.preset.value || null}
       : null;
   }
 
@@ -28,6 +109,8 @@ class ShortAudioSelection {
       this.editor.stop();
       this.editor.buffer = null;
       this.recording = null;
+      this.preset.value = "";
+      this.invalidateRefinement();
       this.button.disabled = false;
       document.getElementById("wave-editor").hidden = true;
       this.status.textContent = "Copy a recording from the Audio Narrative Library.";
@@ -94,6 +177,7 @@ class ShortAudioSelection {
     if (!this.active || this.button.disabled) return;
     const version = ++this.version;
     this.button.disabled = true;
+    this.invalidateRefinement();
     this.editor.stop();
     try {
       let id;
@@ -113,13 +197,17 @@ class ShortAudioSelection {
       if (version !== this.version || !this.active) return;
       if (!this.editor.selection) throw new Error("Audio could not be decoded.");
       this.recording = recording;
+      this.invalidateRefinement();
       this.status.textContent = recording.title;
     } catch (error) {
       if (version === this.version && this.active) {
         this.status.textContent = error.message;
       }
     } finally {
-      if (version === this.version) this.button.disabled = false;
+      if (version === this.version) {
+        this.button.disabled = false;
+        this.invalidateRefinement();
+      }
     }
   }
 }

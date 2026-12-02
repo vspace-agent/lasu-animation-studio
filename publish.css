@@ -243,3 +243,24 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
 #short-audio-panel .trim-fields input { width: 100%; box-sizing: border-box; }
 .short-audio-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
 .short-stage-note { font-size: .85rem; }
+
+#wave-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: #c05b32;
+  pointer-events: none;
+  z-index: 2;
+}
+#short-audio-panel .wave-handle { z-index: 3; }
+#wave-canvas { cursor: crosshair; }
+.wave-position { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+#wave-seek { width: 100%; accent-color: #c05b32; }
+#wave-time { font-variant-numeric: tabular-nums; }
+
+#short-refiner { margin-top: 1rem; }
+#short-refiner[hidden], #short-refined-player[hidden] { display: none !important; }
+#short-refined-player { display: block; width: 100%; margin-top: .5rem; }
+#short-refine-preview { margin-top: .5rem; }
