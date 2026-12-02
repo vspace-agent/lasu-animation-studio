@@ -144,3 +144,20 @@
   margin-bottom: 0.5rem;
   font: inherit;
 }
+
+.publish-ordered-gif { flex-wrap: wrap; }
+.publish-ordered-gif > ol {
+  flex: 1 0 100%;
+  margin: .25rem 0;
+  padding-left: 2rem;
+}
+.publish-ordered-gif > ol > li {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .2rem 0;
+}
+.publish-ordered-gif > ol > li > span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}

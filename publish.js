@@ -155,6 +155,54 @@ const status = $("#publish-status");
 let batches = [];
 let visualAssets = [];
 let selectedGifPaths = [];
+let gifGroups = [];
+const collapsedGifGroups = new Set();
+const groupCycleModes = new Map();
+const groupKey = paths => JSON.stringify([...paths].sort());
+
+function orderedVisualUnits() {
+  const units = [];
+  for (const path of selectedGifPaths) {
+    const group = gifGroups.find(group => group.includes(path));
+    if (group && group[0] !== path) continue;
+    units.push({
+      paths: group ? [...group] : [path],
+      gif_mode: group
+        ? (groupCycleModes.get(groupKey(group)) || "loop")
+        : (singleCyclePaths.has(path) ? "single" : "loop")
+    });
+  }
+  return units;
+}
+
+function applyVisualUnits(units) {
+  groupCycleModes.clear();
+  for (const unit of units) {
+    if (unit.paths.length > 1) {
+      groupCycleModes.set(groupKey(unit.paths), unit.gif_mode);
+    } else if (unit.gif_mode === "single") {
+      singleCyclePaths.add(unit.paths[0]);
+    } else {
+      singleCyclePaths.delete(unit.paths[0]);
+    }
+  }
+
+  gifGroups = units.filter(unit => unit.paths.length > 1)
+    .map(unit => [...unit.paths]);
+  selectedGifPaths = units.flatMap(unit => unit.paths);
+  updateGifSelection();
+}
+
+function groupVisualUnits(source, target) {
+  const units = orderedVisualUnits();
+  if (source === target || !units[source] || !units[target]) return;
+  const incoming = units[source];
+  const destination = units[target];
+  destination.paths.push(...incoming.paths);
+  units.splice(source, 1);
+  applyVisualUnits(units);
+}
+
 let visualCompositionDraft = null;
 const singleCyclePaths = new Set();
 let composerWindow = null;
@@ -166,6 +214,7 @@ const composerStatus = $("#visual-composer-status");
 
 function currentComposeSelection() {
   return { schema_version: 1, project: projectSelect.value,
+    visual_units: orderedVisualUnits(),
     assets: selectedGifPaths.map(path => ({
       path, kind: "gif",
       gif_mode: singleCyclePaths.has(path) ? "single" : "loop"
@@ -542,68 +591,146 @@ function visualAssetParams(asset, project) {
 function renderGifOrder() {
   const list = $("#visual-order");
   list.replaceChildren();
+  const units = orderedVisualUnits();
   $("#visual-order-count").textContent =
-    `${selectedGifPaths.length} GIF(s) selected · playback order`;
+    `${selectedGifPaths.length} GIF(s) · ${units.length} playback unit(s)`;
 
-  for (const [index, path] of selectedGifPaths.entries()) {
+  function button(text, label, action, disabled = false) {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.textContent = text;
+    node.setAttribute("aria-label", label);
+    node.disabled = disabled;
+    node.addEventListener("click", action);
+    return node;
+  }
+
+  units.forEach((unit, index) => {
+    const path = unit.paths[0];
+    const grouped = unit.paths.length > 1;
     const item = document.createElement("li");
     item.className = "publish-ordered-gif";
+    item.draggable = true;
+    item.title = "Drag onto another playback unit to group them";
+    item.addEventListener("dragstart", event => {
+      event.dataTransfer.setData("application/x-lasu-visual-unit", String(index));
+      event.dataTransfer.effectAllowed = "move";
+    });
+    item.addEventListener("dragover", event => {
+      if (!event.dataTransfer.types.includes("application/x-lasu-visual-unit")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      item.style.outline = "2px dashed currentColor";
+    });
+    item.addEventListener("dragleave", () => { item.style.outline = ""; });
+    item.addEventListener("drop", event => {
+      event.preventDefault();
+      item.style.outline = "";
+      const value = event.dataTransfer.getData("application/x-lasu-visual-unit");
+      if (/^[0-9]+$/.test(value)) groupVisualUnits(Number(value), index);
+    });
+
     const number = document.createElement("strong");
     number.className = "publish-order-number";
     number.textContent = String(index + 1);
     const name = document.createElement("span");
     name.className = "publish-order-label";
-    name.textContent = `${path.split("/").pop().slice(0, 12)}…`;
-    name.title = path;
+    name.textContent = grouped ? `Group · ${unit.paths.length} GIFs`
+      : `${path.split("/").pop().slice(0, 12)}…`;
+    name.title = unit.paths.join("\\n");
 
-    const up = document.createElement("button");
-    up.type = "button";
-    up.textContent = "↑";
-    up.setAttribute("aria-label", `Move GIF ${index + 1} earlier`);
-    up.disabled = index === 0;
-    up.addEventListener("click", () => moveGif(index, index - 1));
-
-    const down = document.createElement("button");
-    down.type = "button";
-    down.textContent = "↓";
-    down.setAttribute("aria-label", `Move GIF ${index + 1} later`);
-    down.disabled = index === selectedGifPaths.length - 1;
-    down.addEventListener("click", () => moveGif(index, index + 1));
-
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "×";
-    remove.setAttribute("aria-label", `Remove GIF ${index + 1}`);
-    remove.addEventListener("click", () => {
-      selectedGifPaths.splice(index, 1);
-      updateGifSelection();
-    });
-    const cycle = document.createElement("button");
-    cycle.type = "button";
+    const cycle = button(unit.gif_mode === "single" ? "↻ 1×" : "↻ Loop",
+      "Toggle playback cycle", () => {
+        if (grouped) {
+          groupCycleModes.set(groupKey(unit.paths),
+            unit.gif_mode === "single" ? "loop" : "single");
+        } else if (singleCyclePaths.has(path)) {
+          singleCyclePaths.delete(path);
+        } else {
+          singleCyclePaths.add(path);
+        }
+        updateGifSelection();
+      });
     cycle.className = "publish-cycle-toggle";
-    const single = singleCyclePaths.has(path);
-    cycle.textContent = single ? "↻ 1×" : "↻ Loop";
-    cycle.title = single ? "Play one complete GIF cycle" : "Repeat GIF";
-    cycle.setAttribute("aria-label", `Single-cycle playback for GIF ${index + 1}`);
-    cycle.setAttribute("aria-pressed", String(single));
-    cycle.addEventListener("click", () => {
-      if (singleCyclePaths.has(path)) singleCyclePaths.delete(path);
-      else singleCyclePaths.add(path);
-      updateGifSelection();
-    });
-    item.append(number, name, cycle, up, down, remove);
-    list.append(item);
-  }
-}
+    cycle.setAttribute("aria-pressed", String(unit.gif_mode === "single"));
 
-function moveGif(from, to) {
-  if (to < 0 || to >= selectedGifPaths.length) return;
-  const [path] = selectedGifPaths.splice(from, 1);
-  selectedGifPaths.splice(to, 0, path);
-  updateGifSelection();
+    function move(to) {
+      const [moved] = units.splice(index, 1);
+      units.splice(to, 0, moved);
+      applyVisualUnits(units);
+    }
+
+    item.append(number, name, cycle,
+      button("↑", "Move playback unit earlier", () => move(index - 1), index === 0),
+      button("↓", "Move playback unit later", () => move(index + 1), index === units.length - 1),
+      button("×", "Remove playback unit", () => {
+        units.splice(index, 1);
+        applyVisualUnits(units);
+      }));
+
+    // Button alternative to dragging, including touch and keyboard use.
+    if (index > 0) {
+      item.append(button("Group ↑", "Group with previous playback unit",
+        () => groupVisualUnits(index, index - 1)));
+    }
+
+    if (grouped) {
+      const collapsed = collapsedGifGroups.has(path);
+      item.append(
+        button(collapsed ? "Expand" : "Collapse", "Toggle group members", () => {
+          if (collapsed) collapsedGifGroups.delete(path);
+          else collapsedGifGroups.add(path);
+          renderGifOrder();
+        }),
+        button("Ungroup", "Restore individual GIFs", () => {
+          units.splice(index, 1, ...unit.paths.map(member => ({
+            paths: [member],
+            gif_mode: singleCyclePaths.has(member) ? "single" : "loop"
+          })));
+          applyVisualUnits(units);
+        })
+      );
+      if (!collapsed) {
+        const members = document.createElement("ol");
+        members.style.gridColumn = "1 / -1";
+        members.style.flexBasis = "100%";
+        unit.paths.forEach((member, position) => {
+          const row = document.createElement("li");
+          const label = document.createElement("span");
+          label.textContent = `${member.split("/").pop().slice(0, 12)}… · 1 cycle`;
+          label.title = member;
+          function moveMember(to) {
+            const [moved] = unit.paths.splice(position, 1);
+            unit.paths.splice(to, 0, moved);
+            applyVisualUnits(units);
+          }
+          row.append(label,
+            button("↑", "Move group member earlier",
+              () => moveMember(position - 1), position === 0),
+            button("↓", "Move group member later",
+              () => moveMember(position + 1), position === unit.paths.length - 1));
+          members.append(row);
+        });
+        item.append(members);
+      }
+    }
+    list.append(item);
+  });
 }
 
 function updateGifSelection() {
+  const retainedModes = new Map();
+  gifGroups = gifGroups.map(group => {
+    const retained = group.filter(path => selectedGifPaths.includes(path));
+    if (retained.length > 1) {
+      retainedModes.set(groupKey(retained),
+        groupCycleModes.get(groupKey(group)) || "loop");
+    }
+    return retained;
+  }).filter(group => group.length > 1);
+  groupCycleModes.clear();
+  for (const [key, mode] of retainedModes) groupCycleModes.set(key, mode);
+
   for (const path of singleCyclePaths) {
     if (!selectedGifPaths.includes(path)) singleCyclePaths.delete(path);
   }
@@ -626,6 +753,9 @@ async function loadVisuals() {
   clearVisualPreviews();
   visualAssets = [];
   selectedGifPaths = [];
+  gifGroups = [];
+  collapsedGifGroups.clear();
+  groupCycleModes.clear();
   singleCyclePaths.clear();
   updateGifSelection();
   const project = projectSelect.value;
@@ -1223,6 +1353,7 @@ function previewManifest(model = selectedModel()) {
       project: projectSelect.value,
       kind: "gif",
       gif_paths: [...selectedGifPaths],
+      visual_units: orderedVisualUnits(),
       playback: "loop_per_track",
       timeline: visualCompositionDraft ? structuredClone(visualCompositionDraft) : null,
     },
@@ -1250,6 +1381,7 @@ $("#save-gif-selection").addEventListener("click", async () => {
   const feedback = $("#gif-save-status");
   const project = projectSelect.value;
   const gifPaths = [...selectedGifPaths];
+  const visualUnits = orderedVisualUnits();
   if (!project || !gifPaths.length) {
     feedback.textContent = "Select at least one GIF before saving.";
     return;
@@ -1263,6 +1395,7 @@ $("#save-gif-selection").addEventListener("click", async () => {
       body: JSON.stringify({
         project,
         gif_paths: gifPaths,
+        visual_units: visualUnits,
         audio_theme: batches.find((batch) =>
           themeKey(batch) === batchSelect.value)?.theme || null,
         audio_model: null
@@ -1275,6 +1408,7 @@ $("#save-gif-selection").addEventListener("click", async () => {
     const saved = await response.json();
     if (saved.project !== project ||
         JSON.stringify(saved.gif_paths) !== JSON.stringify(gifPaths) ||
+        JSON.stringify(saved.visual_units) !== JSON.stringify(visualUnits) ||
         !/^[0-9a-f]{32}$/.test(saved.selection_id)) {
       throw new Error("Saved selection response did not match the requested order.");
     }
@@ -1456,7 +1590,9 @@ window.addEventListener("message", event => {
         draft?.project !== projectSelect.value ||
         JSON.stringify(draft.source_paths) !== JSON.stringify(selectedGifPaths) ||
         !Array.isArray(draft.clips) || !draft.clips.length ||
-        draft.clips.some(clip => !selectedGifPaths.includes(clip.asset_path) ||
+        draft.clips.some(clip => !orderedVisualUnits().some(unit =>
+          unit.paths[0] === clip.asset_path &&
+          JSON.stringify(unit.paths) === JSON.stringify(clip.asset_paths || [clip.asset_path])) ||
           !["single", "loop"].includes(clip.gif_mode))) {
       composerStatus.textContent = "Selection changed or invalid; draft rejected.";
       return;
