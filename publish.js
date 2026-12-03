@@ -759,13 +759,10 @@ function updateAudioCount() {
   const summary = $("#selected-audio-count");
   if (!summary) return;
 
-  summary.textContent = bothMode()
-    ? `Turbo · ${recordingCount("turbo")} recordings | SFT+LM · ${recordingCount("sft_lm")} recordings`
-    : `${routeLabel(selectedModel())} · ${recordingCount(selectedModel())} recordings`;
-
-  if (!audioSelectionReady()) {
-    summary.textContent += " · At least three musical tracks required per publication.";
-  }
+  summary.textContent = batchSelect.value && !audioSelectionReady()
+    ? "At least three musical tracks required per publication."
+    : "";
+  summary.hidden = !summary.textContent;
 }
 
 function renderAudio() {
@@ -2008,7 +2005,7 @@ async function initialize() {
       await Promise.all([loadThemeCovers(), loadLibraryCovers()]);
     }
     refreshPublicationDescription();
-    $("#publish-auth").textContent = "Private cloud access enabled.";
+    $("#publish-auth").textContent = "";
     if (/^[0-9a-f]{32}$/.test(activeProductionID) &&
         !(await readRecoveries()).some(item => item.id === activeProductionID)) {
       await storeRecovery({id: activeProductionID, state: "accepted", legacy: true});

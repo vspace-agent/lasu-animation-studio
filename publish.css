@@ -386,3 +386,49 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
 .compact-audio-collection #audio-tracks:empty {
   display: none;
 }
+
+/* Minimal audio controls with a decorative, proportional background. */
+#publish-auth:empty {
+  display: none;
+}
+.panel.compact-audio-collection {
+  padding: .8rem;
+  background-image:
+    linear-gradient(rgba(249,249,245,.76), rgba(249,249,245,.76)),
+    url("./musicStudio_07.png");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%, auto 100%;
+}
+.compact-audio-collection #audio-heading,
+.compact-audio-collection .theme-picker small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.compact-audio-collection .theme-results {
+  top: 100%;
+}
+.compact-audio-collection .theme-search,
+.compact-audio-collection .audio-control-row select {
+  background-color: rgba(255,255,255,.88);
+}
+.compact-audio-collection #audio-tracks {
+  margin: 0;
+}
+.compact-audio-collection #audio-tracks:has(> #selected-audio-count[hidden]:only-child),
+.compact-audio-collection #selected-audio-count[hidden] {
+  display: none !important;
+}
+.compact-audio-collection #selected-audio-count {
+  margin: .5rem 0 0;
+}
+.compact-audio-collection:has(#jazz-refiner[hidden]) {
+  background-size: 100% 100%, auto 120px;
+  background-position: center, center top;
+}
