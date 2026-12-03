@@ -324,3 +324,65 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
   height: 54px;
   flex-basis: 54px;
 }
+
+/* Compact Audio Collection; preserve canonical form controls and labels. */
+.compact-audio-collection #audio-heading {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  font-size: 1.15rem;
+  margin: 0 0 .65rem;
+}
+#audio-heading img {
+  width: 34px;
+  height: 32px;
+  object-fit: contain;
+}
+.compact-audio-collection .audio-control-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.audio-control-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: .5rem;
+}
+.audio-control-row:has(#jazz-refiner[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.audio-control-row > * {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.audio-control-row select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  font-size: max(16px, 1em);
+}
+.compact-audio-collection .theme-picker {
+  margin-bottom: .5rem;
+}
+.compact-audio-collection .theme-picker small {
+  font-size: .75rem;
+  margin-top: .2rem;
+}
+.compact-audio-collection #audio-tracks {
+  margin-top: .4rem;
+}
+.compact-audio-collection #audio-tracks:empty {
+  display: none;
+}

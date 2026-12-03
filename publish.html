@@ -8,10 +8,10 @@
   <title>Lasu 🦩 · Publishing Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
-  <link rel="stylesheet" href="./publish.css?v=unified-visual-v1">
+  <link rel="stylesheet" href="./publish.css?v=compact-audio-v1">
   <script src="./short-waveform.js?v=short-refinement-v1" defer></script>
   <script src="./short-audio.js?v=short-composer-v1" defer></script>
-  <script src="./publish.js?v=unified-visual-recovery-v1" defer></script>
+  <script src="./publish.js?v=compact-audio-v1" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -59,18 +59,46 @@
     </nav>
     <p id="publish-auth" role="status" aria-live="polite">Checking private device access…</p>
 
-    <section class="panel" aria-labelledby="audio-heading">
-      <h2 id="audio-heading">01 · Audio collection</h2>
-      <label for="theme-search">Story theme</label>
+    <section class="panel compact-audio-collection" aria-labelledby="audio-heading">
+      <h2 id="audio-heading">Audio Collection <img src="./musicStudio_07.png" alt="" width="34" height="32"></h2>
+      <label class="audio-control-label" for="theme-search">Story theme</label>
       <select id="audio-batch" disabled><option value="">Loading batches…</option></select>
-      <label for="publishing-preset">Automation</label>
+      <div class="audio-control-row">
+        <div class="audio-automation-control">
+          <label class="audio-control-label" for="publishing-preset">Automation</label>
       <select id="publishing-preset">
-        <option value="turbo_long_listen">Turbo long listen</option>
+        <option value="turbo_long_listen">Automation · Turbo long listen</option>
           <option value="sft_lm_review">SFT+LM</option>
         <option value="both">Both · Sequential publication</option>
         <option value="short">Short</option>
       </select>
-      
+        </div>
+      <section id="jazz-refiner" aria-label="Refiner">
+        <label class="audio-control-label" for="jazz-refiner-preset">Refiner</label>
+        <select id="jazz-refiner-preset">
+        <option value="">Refiner · Original</option>
+        <optgroup label="Ambient Mood Lab 01">
+        <option value="lab01_01_darker">After Sunset</option>
+        <option value="lab01_02_softer">Velvet Morning</option>
+        <option value="lab01_03_spacious">The Empty Gallery</option>
+        <option value="lab01_04_mysterious">Behind the Mist</option>
+        </optgroup>
+        <optgroup label="Ambient Mood Lab 02">
+        <option value="lab02_01_deep_water">Deep Water</option>
+        <option value="lab02_02_behind_curtains">Behind Curtains</option>
+        <option value="lab02_03_endless_hall">Endless Hall</option>
+        <option value="lab02_04_reversed_dream">Reversed Dream</option>
+        </optgroup>
+        <optgroup label="Ambient Mood Lab 03">
+        <option value="lab03_05_clockwork_garden">Clockwork Garden</option>
+        <option value="lab03_06_submerged_cathedral">Submerged Cathedral</option>
+        <option value="lab03_07_haunted_transmission">Haunted Transmission</option>
+        <option value="lab03_08_orbiting_starlight">Orbiting Starlight</option>
+        </optgroup>
+      </select>
+      </section>
+      </div>
+
       <div id="short-audio-panel" hidden>
         <button id="short-paste" type="button">Paste audio</button>
         <p id="short-audio-status" role="status" aria-live="polite">Copy a recording from the Audio Narrative Library.</p>
@@ -132,31 +160,7 @@
       </div>
 
       <div id="audio-tracks" class="publish-items" aria-live="polite"></div>
-      <section id="jazz-refiner" aria-labelledby="jazz-refiner-heading">
-        <h3 id="jazz-refiner-heading">Audio Mood Labs</h3>
-        <label for="jazz-refiner-preset">Refinement rule</label>
-        <select id="jazz-refiner-preset">
-        <option value="">Original · no refinement</option>
-        <optgroup label="Ambient Mood Lab 01">
-        <option value="lab01_01_darker">After Sunset</option>
-        <option value="lab01_02_softer">Velvet Morning</option>
-        <option value="lab01_03_spacious">The Empty Gallery</option>
-        <option value="lab01_04_mysterious">Behind the Mist</option>
-        </optgroup>
-        <optgroup label="Ambient Mood Lab 02">
-        <option value="lab02_01_deep_water">Deep Water</option>
-        <option value="lab02_02_behind_curtains">Behind Curtains</option>
-        <option value="lab02_03_endless_hall">Endless Hall</option>
-        <option value="lab02_04_reversed_dream">Reversed Dream</option>
-        </optgroup>
-        <optgroup label="Ambient Mood Lab 03">
-        <option value="lab03_05_clockwork_garden">Clockwork Garden</option>
-        <option value="lab03_06_submerged_cathedral">Submerged Cathedral</option>
-        <option value="lab03_07_haunted_transmission">Haunted Transmission</option>
-        <option value="lab03_08_orbiting_starlight">Orbiting Starlight</option>
-        </optgroup>
-      </select>
-      </section>
+
     </section>
 
     <section class="panel" aria-labelledby="visual-heading">
