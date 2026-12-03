@@ -8,10 +8,10 @@
   <title>Lasu 🦩 · Publishing Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
-  <link rel="stylesheet" href="./publish.css?v=minimal-visual-v1">
+  <link rel="stylesheet" href="./publish.css?v=simple-publication-v1">
   <script src="./short-waveform.js?v=short-refinement-v1" defer></script>
   <script src="./short-audio.js?v=short-composer-v1" defer></script>
-  <script src="./publish.js?v=minimal-visual-v1" defer></script>
+  <script src="./publish.js?v=simple-publication-v1" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -223,21 +223,8 @@
       </div>
     </section>
 
-    <section class="panel" aria-labelledby="composition-heading">
-      <h2 id="composition-heading">03 · Composition</h2>
-      <label class="publish-check"><input id="trim-boundaries" type="checkbox" checked> Trim boundary silence</label>
-      <div class="publish-fields">
-        <label>Within-track crossfade (seconds)
-          <input id="internal-fade" type="number" min="0.01" max="10" step="0.05" value="0.2">
-        </label>
-        <label>Between-track crossfade (seconds)
-          <input id="group-fade" type="number" min="0.01" max="10" step="0.1" value="1.5">
-        </label>
-      </div>
-    </section>
-
-    <section class="panel" aria-labelledby="youtube-heading">
-      <h2 id="youtube-heading">04 · YouTube publication</h2>
+    <details class="panel compact-youtube-settings">
+      <summary>YouTube settings · <span id="youtube-destination-summary">Choose destination</span></summary>
       <label>YouTube channel <select id="youtube-channel"></select></label>
       <label>Playlist <select id="youtube-playlist"></select></label>
       <p id="publication-destination" role="status"></p>
@@ -248,18 +235,14 @@
       </label>
       <p id="description-note">Automatically composed from the selected recordings. You can edit this draft; regenerate to replace your edits.</p>
       <button id="regenerate-description" type="button">Regenerate description</button>
-      <label class="publish-check"><input id="publication-public" type="checkbox" checked> Publish publicly after verification</label>
-    </section>
+    </details>
 
-    <section class="panel" aria-labelledby="review-heading">
-      <h2 id="review-heading">05 · Automated YouTube publishing</h2>
-      <p>Publish the selected audio, refinements, video timeline and publication details in one automated cloud production.</p>
+    <section class="panel compact-publication" aria-label="Publication">
       <button id="review-manifest" type="button" disabled>Publish to YouTube</button>
       <button id="submit-production" type="button" hidden disabled></button>
-      <p>One click authorizes saving, rendering, uploading, publication verification and temporary media cleanup. Keep this page open to monitor progress, or return later.</p>
       <p id="publish-status" role="status" aria-live="polite"></p>
-      <section id="publication-recoveries" aria-label="Publication recovery" hidden></section>
-      <details id="publish-task-report" class="publish-task-report">
+      <details id="publication-history" hidden><summary>Previous productions</summary><section id="publication-recoveries" aria-label="Publication recovery"></section></details>
+      <details id="publish-task-report" class="publish-task-report" hidden>
         <summary>Cloud task · <span id="publish-task-stage">Not started</span></summary>
         <p id="publish-task-message" role="status" aria-live="polite">No submission yet.</p>
         <progress id="publish-task-progress" max="100" hidden></progress>
@@ -270,7 +253,7 @@
           <span id="copy-publish-feedback" role="status" aria-live="polite"></span>
         </div>
       </details>
-      <pre id="manifest-preview" aria-label="Production manifest preview"></pre>
+      <pre id="manifest-preview" aria-label="Production manifest preview" hidden></pre>
     </section>
   </main>
   <footer>Made in Mushroom House 🍄 Studio</footer>

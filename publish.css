@@ -472,3 +472,44 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
   max-width: 100%;
   margin: .5rem 0;
 }
+
+.compact-youtube-settings > summary,
+#publication-history > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.compact-youtube-settings > summary {
+  font-size: .95rem;
+}
+.compact-youtube-settings[open] > summary {
+  margin-bottom: .75rem;
+}
+.compact-publication {
+  padding: .8rem;
+}
+.compact-publication #review-manifest {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+.compact-publication [hidden],
+.compact-publication p:empty {
+  display: none !important;
+}
+.compact-publication #publication-history,
+.compact-publication #publish-task-report {
+  margin-top: .75rem;
+}
+
+.compact-publication,
+.compact-publication details,
+.compact-publication section,
+.compact-publication p,
+.compact-publication summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.compact-publication progress,
+.compact-publication button {
+  max-width: 100%;
+}

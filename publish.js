@@ -67,8 +67,7 @@ function newRecoveryID() {
 }
 
 function publicationReady() {
-  return recoveryReady && !shortMode() && !submissionInProgress &&
-    !submissionUnconfirmed && audioSelectionReady();
+  return recoveryReady && !shortMode() && !submissionInProgress && audioSelectionReady();
 }
 
 async function acknowledgeProduction(id) {
@@ -126,10 +125,10 @@ async function renderRecoveries() {
   }
   if (submissionUnconfirmed) {
     const warning = document.createElement("p");
-    warning.textContent = "An older browser submission has no recoverable identity. Verify its outcome in the cloud and on YouTube before releasing this lock.";
+    warning.textContent = "An older browser submission has no recoverable identity. Its outcome remains unknown; new productions are independent.";
     const release = document.createElement("button");
     release.type = "button";
-    release.textContent = "Release old browser lock after review";
+    release.textContent = "Acknowledge historical notice";
     release.addEventListener("click", async () => {
       if (!confirm("Have you verified the previous publication outcome? This releases only the old browser lock. It does not cancel, retry or publish anything.")) return;
       await storeRecovery({
@@ -143,11 +142,11 @@ async function renderRecoveries() {
       submissionUnconfirmed = false;
       reviewButton.disabled = !publicationReady();
       await renderRecoveries();
-      setStatus("Legacy lock acknowledged. Review your composition before publishing.");
+      setStatus("Historical notice acknowledged.");
     });
     panel.append(warning, release);
   }
-  panel.hidden = !panel.childElementCount;
+  $("#publication-history").hidden = !panel.childElementCount;
 }
 
 async function acceptRecovery(record) {
@@ -180,8 +179,7 @@ function invalidateReview() {
 
 const reviewInputIds = new Set([
   "audio-batch", "visual-project", "publishing-preset",
-  "trim-boundaries", "internal-fade", "group-fade", "jazz-refiner-preset",
-  "video-title", "video-description", "publication-public",
+  "jazz-refiner-preset", "video-title", "video-description",
   "youtube-channel", "youtube-playlist"
 ]);
 
@@ -203,6 +201,7 @@ const copyErrorButton = $("#copy-publish-error");
 let lastPublishError = "";
 
 function updateTaskReport(stage, message, percent = null) {
+  taskPanel.hidden = false;
   taskStage.textContent = stage;
   taskMessage.textContent = message;
   const measured = Number.isFinite(percent);
@@ -616,6 +615,7 @@ function updateDestinationNotice() {
   const channel = youtubeCatalog?.channels.find((item) => item.id === youtubeChannel.value);
   const playlist = chosenPlaylist();
   const supported = channel?.id === DEFAULT_CHANNEL;
+  $("#youtube-destination-summary").textContent = [channel?.title, playlist?.title].filter(Boolean).join(" · ") || "Choose destination";
   $("#publication-destination").textContent = !channel
     ? "Choose a YouTube channel and playlist."
     : !supported
@@ -1751,11 +1751,8 @@ function previewManifest(model = selectedModel()) {
       !visualAssets.some((asset) => asset.kind === "gif" && asset.path === path)
     )) throw new Error("The GIF selection no longer matches this project.");
   }
-  const internalFade = Number($("#internal-fade").value);
-  const groupFade = Number($("#group-fade").value);
-  if (![internalFade, groupFade].every((value) => Number.isFinite(value) && value > 0 && value <= 10)) {
-    throw new Error("Crossfade durations must be greater than 0 and at most 10 seconds.");
-  }
+  const internalFade = 0.2;
+  const groupFade = 1.5;
   const playlist = bothMode() ? defaultPlaylist(model) : chosenPlaylist();
   if (!playlist) throw new Error("The verified YouTube playlist is unavailable.");
   if (youtubeChannel.value !== DEFAULT_CHANNEL) {
@@ -1802,7 +1799,7 @@ function previewManifest(model = selectedModel()) {
       timeline: visualCompositionDraft ? structuredClone(visualCompositionDraft) : null,
     },
     composition: {
-      trim_boundaries: $("#trim-boundaries").checked,
+      trim_boundaries: true,
       internal_crossfade_seconds: internalFade,
       group_crossfade_seconds: groupFade,
     },
@@ -1815,7 +1812,7 @@ function previewManifest(model = selectedModel()) {
       description: bothMode() && model === "sft_lm"
         ? generatePublicationDescription("sft_lm")
         : $("#video-description").value,
-      visibility: $("#publication-public").checked ? "public" : "private",
+      visibility: "public",
     },
   };
 }
@@ -1934,11 +1931,6 @@ reviewButton.addEventListener("click", async () => {
   submissionInProgress = true;
   reviewButton.disabled = true;
   try {
-  if ((await readRecoveries()).some(item =>
-      item.state !== "completed" && item.state !== "legacy_acknowledged")) {
-    if (!confirm("An earlier publication remains unresolved. Is this a different production, not a retry of the earlier one?")) return;
-  }
-
   let submission;
   try {
     submission = bothMode()
@@ -1958,6 +1950,9 @@ reviewButton.addEventListener("click", async () => {
   const submittedVersion = visualLoadVersion;
   const submittedEditVersion = compositionEditVersion;
 
+  clearTimeout(automationTimer);
+  activeProductionID = "";
+  taskPanel.hidden = false;
   taskPanel.open = true;
   lastPublishError = "";
   updateTaskReport("Starting automation", "Saving recoverable submission before contacting the cloud.");
@@ -1996,7 +1991,7 @@ reviewButton.addEventListener("click", async () => {
     await monitorProduction();
   } catch (error) {
     reportSubmissionError(error, "Starting automation", null, null);
-    setStatus(error.message + " — Verify cloud status before submitting again.");
+    setStatus(error.message + " — This production is retained for recovery; other productions remain available.");
   } finally {
     submissionInProgress = false;
     reviewButton.disabled = !publicationReady();
@@ -2028,11 +2023,8 @@ async function initialize() {
     reviewButton.disabled = !publicationReady();
     if (activeProductionID) {
       await monitorProduction();
-    } else if (submissionUnconfirmed) {
-      reviewButton.disabled = true;
-      setStatus("Previous submission outcome is unconfirmed. Do not submit a duplicate.");
     } else {
-      setStatus("Choose audio, visual and publication settings, then click Publish to YouTube.");
+      setStatus("");
     }
   } catch (error) {
     recoveryReady = false;
@@ -2179,6 +2171,7 @@ async function monitorProduction() {
   clearTimeout(automationTimer);
   automationStatusBusy = true;
   const monitoredID = activeProductionID;
+  taskPanel.hidden = false;
   taskPanel.open = true;
 
   try {
@@ -2261,7 +2254,7 @@ async function monitorProduction() {
       verifying: ["Verifying YouTube", "Checking video processing and playlist placement."],
       cleanup: ["Cleanup", "Publication verified. Removing temporary rendered media."],
       running: ["Running", "Cloud execution confirmed. Detailed progress is not available."],
-      failed: ["Attention required", "Cloud production reported a failure. Do not submit a duplicate."],
+      failed: ["Attention required", "This production failed. Its identity is retained for recovery."],
       status_unavailable: ["Awaiting confirmation", "No current worker checkpoint is available. Monitoring will continue."]
     };
 
@@ -2323,6 +2316,10 @@ async function monitorProduction() {
 
     automationTimer = setTimeout(monitorProduction, 15000);
   } catch (error) {
+    if (activeProductionID !== monitoredID) {
+      automationTimer = setTimeout(monitorProduction, 1000);
+      return;
+    }
     setStatus(error.message + " — Status monitoring will retry automatically.");
     automationTimer = setTimeout(monitorProduction, 30000);
   } finally {
