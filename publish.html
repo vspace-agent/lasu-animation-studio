@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="./publish.css?v=unified-visual-v1">
   <script src="./short-waveform.js?v=short-refinement-v1" defer></script>
   <script src="./short-audio.js?v=short-composer-v1" defer></script>
-  <script src="./publish.js?v=unified-visual-v1" defer></script>
+  <script src="./publish.js?v=unified-visual-recovery-v1" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -249,6 +249,7 @@
       <button id="submit-production" type="button" hidden disabled></button>
       <p>One click authorizes saving, rendering, uploading, publication verification and temporary media cleanup. Keep this page open to monitor progress, or return later.</p>
       <p id="publish-status" role="status" aria-live="polite"></p>
+      <section id="publication-recoveries" aria-label="Publication recovery" hidden></section>
       <details id="publish-task-report" class="publish-task-report">
         <summary>Cloud task · <span id="publish-task-stage">Not started</span></summary>
         <p id="publish-task-message" role="status" aria-live="polite">No submission yet.</p>

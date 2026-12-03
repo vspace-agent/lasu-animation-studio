@@ -16,6 +16,161 @@ let automationTimer = null;
 let automationStatusBusy = false;
 let submissionUnconfirmed = localStorage.getItem("lasu-submission-unconfirmed") === "true";
 let submissionInProgress = false;
+let recoveryReady = false;
+const recoveryDB = new Promise((resolve, reject) => {
+  const request = indexedDB.open("lasu-composer-recovery", 1);
+  request.onupgradeneeded = () => {
+    request.result.createObjectStore("submissions", {keyPath: "id"});
+  };
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+  request.onblocked = () => reject(new Error("Publication recovery storage blocked."));
+});
+
+async function readRecoveries() {
+  const db = await recoveryDB;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("submissions", "readonly");
+    const request = tx.objectStore("submissions").getAll();
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = () => reject(tx.error || new Error("Recovery read interrupted."));
+    tx.onerror = () => reject(tx.error || request.error);
+  });
+}
+
+async function storeRecovery(record) {
+  const db = await recoveryDB;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("submissions", "readwrite");
+    const store = tx.objectStore("submissions");
+    const request = store.get(record.id);
+    request.onsuccess = () => {
+      const previous = request.result;
+      const rank = {unconfirmed: 0, accepted: 1, completed: 2, legacy_acknowledged: 2};
+      if (previous && rank[previous.state] > rank[record.state]) return;
+      if (previous?.payload && record.payload &&
+          JSON.stringify(previous.payload) !== JSON.stringify(record.payload)) {
+        tx.abort();
+        return;
+      }
+      store.put({...previous, ...record});
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new Error("Recovery write interrupted or conflicting."));
+    tx.onerror = () => reject(tx.error || request.error);
+  });
+}
+
+function newRecoveryID() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function publicationReady() {
+  return recoveryReady && !shortMode() && !submissionInProgress &&
+    !submissionUnconfirmed && audioSelectionReady();
+}
+
+async function acknowledgeProduction(id) {
+  const record = (await readRecoveries()).find(item => item.id === id);
+  if (record) await storeRecovery({...record, state: "completed"});
+}
+
+async function renderRecoveries() {
+  const panel = $("#publication-recoveries");
+  const records = (await readRecoveries()).filter(item =>
+    item.state !== "completed" && item.state !== "legacy_acknowledged");
+  panel.replaceChildren();
+  for (const record of records) {
+    const row = document.createElement("div");
+    const label = document.createElement("p");
+    const manifest = record.payload?.manifest || record.payload?.manifests?.[0];
+    label.textContent = (manifest?.publication?.title || record.id) +
+      " · " + record.state;
+    row.append(label);
+
+    if (record.payload && ["unconfirmed", "accepted"].includes(record.state)) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = "Resume same submission";
+      retry.addEventListener("click", async () => {
+        if (submissionInProgress) return;
+        submissionInProgress = true;
+        retry.disabled = true;
+        reviewButton.disabled = true;
+        try {
+          await acceptRecovery(record);
+          await monitorProduction();
+        } catch (error) {
+          setStatus(error.message + " — Original submission retained.");
+        } finally {
+          submissionInProgress = false;
+          reviewButton.disabled = !publicationReady();
+          await renderRecoveries();
+        }
+      });
+      row.append(retry);
+    }
+
+    const monitor = document.createElement("button");
+    monitor.type = "button";
+    monitor.textContent = "Check cloud status";
+    monitor.addEventListener("click", async () => {
+      if (automationStatusBusy) return;
+      activeProductionID = record.id;
+      localStorage.setItem("lasu-active-automation", record.id);
+      await monitorProduction();
+    });
+    row.append(monitor);
+    panel.append(row);
+  }
+  if (submissionUnconfirmed) {
+    const warning = document.createElement("p");
+    warning.textContent = "An older browser submission has no recoverable identity. Verify its outcome in the cloud and on YouTube before releasing this lock.";
+    const release = document.createElement("button");
+    release.type = "button";
+    release.textContent = "Release old browser lock after review";
+    release.addEventListener("click", async () => {
+      if (!confirm("Have you verified the previous publication outcome? This releases only the old browser lock. It does not cancel, retry or publish anything.")) return;
+      await storeRecovery({
+        id: "legacy-" + newRecoveryID(),
+        state: "legacy_acknowledged",
+        outcome: "unknown",
+        acknowledgedAt: new Date().toISOString(),
+        legacy: true
+      });
+      localStorage.removeItem("lasu-submission-unconfirmed");
+      submissionUnconfirmed = false;
+      reviewButton.disabled = !publicationReady();
+      await renderRecoveries();
+      setStatus("Legacy lock acknowledged. Review your composition before publishing.");
+    });
+    panel.append(warning, release);
+  }
+  panel.hidden = !panel.childElementCount;
+}
+
+async function acceptRecovery(record) {
+  const response = await fetch(`${API}/publishing/recoverable-productions`, {
+    method: "POST",
+    headers: {...headers(), "Content-Type": "application/json"},
+    body: JSON.stringify(record.payload)
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(typeof result.detail === "string" ? result.detail :
+      `Cloud request failed: ${response.status}`);
+  }
+  if (result.submission_id !== record.id) {
+    throw new Error("Cloud submission identity could not be confirmed.");
+  }
+  await storeRecovery({...record, state: "accepted"});
+  activeProductionID = record.id;
+  localStorage.setItem("lasu-active-automation", record.id);
+  await renderRecoveries();
+  return result;
+}
+
 
 function invalidateReview() {
   reviewedManifestJSON = null;
@@ -627,8 +782,7 @@ function renderAudio() {
 
   updateAudioCount();
   updateSequentialSummary();
-  reviewButton.disabled = Boolean(activeProductionID) ||
-    submissionInProgress || submissionUnconfirmed || !audioSelectionReady();
+  reviewButton.disabled = !publicationReady();
   refreshPublicationDescription();
 }
 
@@ -1766,10 +1920,13 @@ projectSelect.addEventListener("change", async () => {
 
 reviewButton.addEventListener("click", async () => {
   if (shortMode()) return;
-  if (submissionInProgress || submissionUnconfirmed) return;
-  if (activeProductionID) {
-    await monitorProduction();
-    return;
+  if (!publicationReady()) return;
+  submissionInProgress = true;
+  reviewButton.disabled = true;
+  try {
+  if ((await readRecoveries()).some(item =>
+      item.state !== "completed" && item.state !== "legacy_acknowledged")) {
+    if (!confirm("An earlier publication remains unresolved. Is this a different production, not a retry of the earlier one?")) return;
   }
 
   let submission;
@@ -1791,42 +1948,25 @@ reviewButton.addEventListener("click", async () => {
   const submittedVersion = visualLoadVersion;
   const submittedEditVersion = compositionEditVersion;
 
-  submissionInProgress = true;
-  submissionUnconfirmed = true;
-  localStorage.setItem("lasu-submission-unconfirmed", "true");
-  reviewButton.disabled = true;
   taskPanel.open = true;
   lastPublishError = "";
-  updateTaskReport("Starting automation", "Saving production and starting cloud publishing.");
+  updateTaskReport("Starting automation", "Saving recoverable submission before contacting the cloud.");
 
-  try {
-    const response = await fetch(`${API}/publishing/automated-productions`, {
-      method: "POST",
-      headers: {...headers(), "Content-Type": "application/json"},
-      body: JSON.stringify({
+    const id = newRecoveryID();
+    const record = {
+      id,
+      state: "unconfirmed",
+      createdAt: new Date().toISOString(),
+      payload: {
         ...submission,
+        submission_id: id,
         approve_youtube_publish: true,
         visual_composition: firstDraft
-      })
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      if ([400, 401, 403, 422].includes(response.status)) {
-        submissionUnconfirmed = false;
-        localStorage.removeItem("lasu-submission-unconfirmed");
       }
-      throw new Error(typeof result.detail === "string" ? result.detail : `Cloud request failed: ${response.status}`);
-    }
-    if (!/^[0-9a-f]{32}$/.test(result.submission_id)) {
-      throw new Error("Production submission could not be confirmed.");
-    }
-
-    activeProductionID = result.submission_id;
-    localStorage.setItem("lasu-active-automation", activeProductionID);
-    submissionUnconfirmed = false;
-    localStorage.removeItem("lasu-submission-unconfirmed");
+    };
+    await storeRecovery(record);
+    await renderRecoveries();
+    const result = await acceptRecovery(record);
     if (firstDraft && result.visual_composition) {
       const saved = result.visual_composition;
       try {
@@ -1849,7 +1989,8 @@ reviewButton.addEventListener("click", async () => {
     setStatus(error.message + " — Verify cloud status before submitting again.");
   } finally {
     submissionInProgress = false;
-    reviewButton.disabled = Boolean(activeProductionID) || submissionUnconfirmed || !audioSelectionReady();
+    reviewButton.disabled = !publicationReady();
+    await renderRecoveries();
   }
 });
 
@@ -1868,6 +2009,13 @@ async function initialize() {
     }
     refreshPublicationDescription();
     $("#publish-auth").textContent = "Private cloud access enabled.";
+    if (/^[0-9a-f]{32}$/.test(activeProductionID) &&
+        !(await readRecoveries()).some(item => item.id === activeProductionID)) {
+      await storeRecovery({id: activeProductionID, state: "accepted", legacy: true});
+    }
+    await renderRecoveries();
+    recoveryReady = true;
+    reviewButton.disabled = !publicationReady();
     if (activeProductionID) {
       await monitorProduction();
     } else if (submissionUnconfirmed) {
@@ -1877,8 +2025,9 @@ async function initialize() {
       setStatus("Choose audio, visual and publication settings, then click Publish to YouTube.");
     }
   } catch (error) {
+    recoveryReady = false;
     $("#publish-auth").textContent = error.message;
-    setStatus("Could not load private cloud assets.");
+    setStatus("Could not initialize private cloud assets or publication recovery.");
     reviewButton.disabled = true;
   }
 }
@@ -2019,7 +2168,7 @@ async function monitorProduction() {
   if (!/^[0-9a-f]{32}$/.test(activeProductionID) || automationStatusBusy) return;
   clearTimeout(automationTimer);
   automationStatusBusy = true;
-  reviewButton.disabled = true;
+  const monitoredID = activeProductionID;
   taskPanel.open = true;
 
   try {
@@ -2028,6 +2177,10 @@ async function monitorProduction() {
     });
     if (!response.ok) throw new Error(`Cloud status unavailable: ${response.status}`);
     const data = await response.json();
+    if (activeProductionID !== monitoredID) {
+      automationTimer = setTimeout(monitorProduction, 1000);
+      return;
+    }
 
     const sequential = data.kind === "sequential_publication";
     const sequenceLabel = sequential
@@ -2045,9 +2198,17 @@ async function monitorProduction() {
         link.rel = "noopener noreferrer";
         $("#publish-status").append(document.createTextNode(" · "), link);
       }
-      localStorage.removeItem("lasu-active-automation");
+      await acknowledgeProduction(monitoredID);
+      if (activeProductionID !== monitoredID) {
+        automationTimer = setTimeout(monitorProduction, 1000);
+        return;
+      }
+      if (localStorage.getItem("lasu-active-automation") === monitoredID) {
+        localStorage.removeItem("lasu-active-automation");
+      }
       activeProductionID = "";
-      reviewButton.disabled = !audioSelectionReady();
+      await renderRecoveries();
+      reviewButton.disabled = !publicationReady();
       return;
     }
 
@@ -2061,9 +2222,17 @@ async function monitorProduction() {
       link.rel = "noopener noreferrer";
       $("#publish-status").append(document.createTextNode(" "), link);
 
-      localStorage.removeItem("lasu-active-automation");
+      await acknowledgeProduction(monitoredID);
+      if (activeProductionID !== monitoredID) {
+        automationTimer = setTimeout(monitorProduction, 1000);
+        return;
+      }
+      if (localStorage.getItem("lasu-active-automation") === monitoredID) {
+        localStorage.removeItem("lasu-active-automation");
+      }
       activeProductionID = "";
-      reviewButton.disabled = !audioSelectionReady();
+      await renderRecoveries();
+      reviewButton.disabled = !publicationReady();
       return;
     }
 
