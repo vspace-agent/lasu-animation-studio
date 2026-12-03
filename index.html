@@ -7,9 +7,9 @@
   <meta name="description" content="Design, preview and export 16-frame sprite animations.">
   <title>Lasu 🦩 Animation Studio</title>
   <link rel="stylesheet" href="./style.css">
-  <script src="./app.js?v=workspace-byte-recovery-v3" defer></script>
-  <script src="./batch-draft.js?v=workspace-byte-recovery-v3" defer></script>
-  <script src="./batch.js?v=workspace-byte-recovery-v3" defer></script>
+  <script src="./app.js?v=workspace-clear-v4" defer></script>
+  <script src="./batch-draft.js?v=workspace-clear-v4" defer></script>
+  <script src="./batch.js?v=workspace-clear-v4" defer></script>
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
@@ -81,6 +81,7 @@
         <div class="batch-toolbar">
           <button type="button" id="batch-select-all">Select all</button>
           <button type="button" id="batch-select-none">Select none</button>
+          <button type="button" id="batch-clear-workspace" disabled>Clear workspace</button>
           <span id="batch-count" aria-live="polite">No sheets loaded</span>
         </div>
         <div id="batch-previews" class="batch-previews"></div>

@@ -6,6 +6,9 @@ const batchContainer = document.querySelector("#batch-previews");
 const batchStatus = document.querySelector("#batch-status");
 const batchCount = document.querySelector("#batch-count");
 const batchSaveButton = document.querySelector("#batch-save");
+const batchClearButton = document.querySelector("#batch-clear-workspace");
+let batchClearing = false;
+let batchLoading = false;
 let batchItems = [];
 let batchSaving = false;
 let batchGeneration = 0;
@@ -73,7 +76,7 @@ function batchSnapshot() {
 }
 
 function batchSaveEditingDraft() {
-  if (!batchDraftReady || batchSaving || batchSubmissionBlocked() || !batchItems.length) {
+  if (!batchDraftReady || batchSaving || batchClearing || batchSubmissionBlocked() || !batchItems.length) {
     return Promise.resolve();
   }
   const snapshot = batchSnapshot();
@@ -102,9 +105,16 @@ function batchMessage(message) {
 
 function batchUpdateSelection() {
   const selected = batchItems.filter((item) => item.selected);
-  batchCount.textContent = `${selected.length} of ${batchItems.length} animations selected`;
+  batchCount.textContent = batchItems.length
+    ? `${selected.length} of ${batchItems.length} animations selected`
+    : "No sheets loaded";
+  batchClearButton.disabled = batchClearing || batchSaving ||
+    batchSubmissionBlocked() ||
+    (!batchDraftReady && !batchDraftError) ||
+    (!batchItems.length && !batchLoading && !batchDraftError);
   batchSaveButton.disabled = !batchDraftReady || batchDraftWriting ||
-    batchDraftError || batchSaving || batchSubmissionBlocked() || selected.length === 0;
+    batchDraftError || batchSaving || batchClearing || batchLoading ||
+    batchSubmissionBlocked() || selected.length === 0;
   for (const item of batchItems) {
     item.card.classList.toggle("batch-selected", item.selected);
   }
@@ -260,7 +270,7 @@ function batchTick(timestamp) {
 requestAnimationFrame(batchTick);
 
 batchInput.addEventListener("change", async () => {
-  if (!batchDraftReady || batchSaving || batchSubmissionBlocked()) return;
+  if (!batchDraftReady || batchSaving || batchClearing || batchSubmissionBlocked()) return;
   const files = Array.from(batchInput.files || []);
   if (!files.length) return;
   if (files.length > 15) {
@@ -275,7 +285,8 @@ batchInput.addEventListener("change", async () => {
     return;
   }
   const generation = ++batchGeneration;
-  batchSaveButton.disabled = true;
+  batchLoading = true;
+  batchUpdateSelection();
   batchMessage(`Preparing ${files.length} independent previews…`);
   try {
     const sources = await Promise.all(files.map(batchCaptureSource));
@@ -303,10 +314,15 @@ batchInput.addEventListener("change", async () => {
     batchItems = items;
     batchContainer.replaceChildren(...cards);
     await batchSaveEditingDraft();
-    batchUpdateSelection();
+    if (generation !== batchGeneration) return;
     batchMessage(`${items.length} independent previews saved locally. Edit or deselect any animation.`);
   } catch (error) {
     if (generation === batchGeneration) batchMessage(error.message);
+  } finally {
+    if (generation === batchGeneration) {
+      batchLoading = false;
+      batchUpdateSelection();
+    }
   }
 });
 
@@ -328,6 +344,41 @@ document.querySelector("#batch-select-none").addEventListener("click", () => {
   batchSaveEditingDraft();
 });
 
+
+batchClearButton.addEventListener("click", async () => {
+  if (batchClearButton.disabled) return;
+  if (!confirm("Clear the current local editing workspace? Pending cloud submissions and saved GCS assets will not be affected.")) return;
+
+  batchClearing = true;
+  ++batchGeneration;
+  batchLoading = false;
+  batchInput.disabled = true;
+  batchUpdateSelection();
+
+  try {
+    await batchDraftWrites.catch(() => {});
+    const draft = await batchLoadDraft();
+    if (draft && draft.stage !== "editing") {
+      throw new Error("This draft is not an editing workspace. Recovery has been preserved.");
+    }
+    await batchDeleteDraft();
+
+    batchItems = [];
+    batchContainer.replaceChildren();
+    batchInput.value = "";
+    batchDraftWrites = Promise.resolve();
+    batchDraftWriting = false;
+    batchDraftError = false;
+    batchDraftReady = true;
+    batchMessage("Workspace cleared. Choose new sprite sheets.");
+  } catch (error) {
+    batchMessage(`Workspace could not be cleared: ${error.message}`);
+  } finally {
+    batchClearing = false;
+    batchInput.disabled = !batchDraftReady || batchSubmissionBlocked();
+    batchUpdateSelection();
+  }
+});
 
 for (const selector of ["#batch-format", "#project-select", "#new-project"]) {
   document.querySelector(selector).addEventListener("change", batchSaveEditingDraft);
@@ -672,8 +723,8 @@ function batchStartPolling() {
 }
 
 batchSaveButton.addEventListener("click", async () => {
-  if (batchSaving || !batchDraftReady || batchDraftWriting ||
-      batchDraftError || batchSubmissionBlocked()) return;
+  if (batchSaving || batchClearing || batchLoading || !batchDraftReady ||
+      batchDraftWriting || batchDraftError || batchSubmissionBlocked()) return;
 
   const selected = batchItems.filter(item => item.selected);
   if (!selected.length) return;
