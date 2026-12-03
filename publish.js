@@ -835,6 +835,19 @@ function renderGifOrder() {
   const list = $("#visual-order");
   list.replaceChildren();
   const units = orderedVisualUnits();
+
+  function thumbnail(path) {
+    const image = document.createElement("img");
+    image.className = "publish-playback-thumbnail";
+    image.alt = `GIF ${gifIdentityNumber(path)} preview`;
+    image.loading = "lazy";
+    image.dataset.previewPath = path;
+    const source = Array.from(visualContainer.querySelectorAll(".publish-visual-card"))
+      .find(card => card.dataset.path === path)?.querySelector("img");
+    if (source?.getAttribute("src")) image.src = source.getAttribute("src");
+    return image;
+  }
+
   $("#visual-order-count").textContent =
     `${selectedGifPaths.length} GIF(s) · ${units.length} playback unit(s)`;
 
@@ -906,7 +919,9 @@ function renderGifOrder() {
       applyVisualUnits(units);
     }
 
-    item.append(number, name, cycle,
+    item.append(number);
+    if (!grouped) item.append(thumbnail(path));
+    item.append(name, cycle,
       button("↑", "Move playback unit earlier", () => move(index - 1), index === 0),
       button("↓", "Move playback unit later", () => move(index + 1), index === units.length - 1),
       button("×", "Remove playback unit", () => {
@@ -936,6 +951,12 @@ function renderGifOrder() {
           applyVisualUnits(units);
         })
       );
+      if (collapsed) {
+        const strip = document.createElement("div");
+        strip.className = "publish-group-preview-strip";
+        for (const member of unit.paths) strip.append(thumbnail(member));
+        item.append(strip);
+      }
       if (!collapsed) {
         const members = document.createElement("ol");
         members.style.gridColumn = "1 / -1";
@@ -953,7 +974,7 @@ function renderGifOrder() {
             unit.paths.splice(to, 0, moved);
             applyVisualUnits(units);
           }
-          row.append(identity, label,
+          row.append(identity, thumbnail(member), label,
             button("↑", "Move group member earlier",
               () => moveMember(position - 1), position === 0),
             button("↓", "Move group member later",
@@ -991,10 +1012,14 @@ function updateGifSelection() {
     const index = selectedGifPaths.indexOf(card.dataset.path);
     const chosen = index >= 0;
     card.classList.toggle("selected", chosen);
+    card.hidden = chosen;
     card.querySelector('input[type="checkbox"]').checked = chosen;
     card.querySelector(".publish-card-order").textContent =
       chosen ? String(gifIdentityNumber(card.dataset.path)) : "";
   }
+  const availableCount = visualContainer.querySelector(".publish-available-count");
+  if (availableCount) availableCount.textContent =
+    `${visualAssets.length - selectedGifPaths.length} GIF(s) available to add`;
   renderGifOrder();
   $("#save-gif-selection").disabled = compositionBusy || selectedGifPaths.length === 0;
   composerButton.disabled = selectedGifPaths.length === 0;
@@ -1026,8 +1051,8 @@ async function loadVisuals() {
   });
 
   const summary = document.createElement("p");
-  summary.textContent =
-    `${visualAssets.length} GIF(s) available · select in playback order; GIF numbers remain fixed while editing`;
+  summary.className = "publish-available-count";
+  summary.textContent = `${visualAssets.length} GIF(s) available to add`;
   visualContainer.append(summary);
 
   const grid = document.createElement("div");
@@ -1089,6 +1114,9 @@ async function loadVisuals() {
       const url = URL.createObjectURL(blob);
       visualPreviewUrls.push(url);
       card.querySelector("img").src = url;
+      for (const image of document.querySelectorAll("#visual-order [data-preview-path]")) {
+        if (image.dataset.previewPath === asset.path) image.src = url;
+      }
     } catch (_) {
       if (version !== visualLoadVersion) return;
       card.querySelector(".caption").textContent += " · Preview unavailable";

@@ -8,10 +8,10 @@
   <title>Lasu 🦩 · Publishing Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
-  <link rel="stylesheet" href="./publish.css?v=short-refinement-v1">
+  <link rel="stylesheet" href="./publish.css?v=unified-visual-v1">
   <script src="./short-waveform.js?v=short-refinement-v1" defer></script>
   <script src="./short-audio.js?v=short-composer-v1" defer></script>
-  <script src="./publish.js?v=short-composer-v1" defer></script>
+  <script src="./publish.js?v=unified-visual-v1" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -197,10 +197,13 @@
       <select id="saved-visual-composition" disabled>
         <option value="">Start fresh</option>
       </select>
-      <div id="visual-assets" class="publish-items" aria-live="polite"></div>
       <h3 id="visual-order-count">0 GIF(s) selected · playback order</h3>
-      <p>Drag one playback unit onto another to group them, or use Group ↑. Each group member plays one complete cycle in order. GIF numbers match the previews and remain fixed during editing.</p>
+      <p>Drag one playback unit onto another to group them, or use Group ↑. Each group member plays one complete cycle in order. GIF numbers remain fixed during editing. Thumbnails follow playback order.</p>
       <ol id="visual-order" class="publish-order-list" aria-live="polite"></ol>
+      <details class="publish-available-gallery" open>
+        <summary>Add GIFs to composition</summary>
+        <div id="visual-assets" class="publish-items" aria-live="polite"></div>
+      </details>
       <button id="save-gif-selection" type="button" disabled>Save as new composition</button>
       <p id="gif-save-status" role="status" aria-live="polite"></p>
       <button id="open-visual-composer" type="button" disabled>Open Composer in new tab</button>
