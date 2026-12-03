@@ -432,3 +432,43 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
   background-size: 100% 100%, auto 120px;
   background-position: center, center top;
 }
+
+/* Compact visual directions; retain the canonical source and project controls. */
+.panel.minimal-visual-panel { padding: .8rem; }
+.minimal-visual-panel .visual-accessible-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.minimal-visual-panel [hidden] { display: none !important; }
+.visual-direction-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+}
+.visual-direction-row select {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  font-size: max(16px, 1em);
+}
+.minimal-visual-panel p:empty,
+.minimal-visual-panel .publish-available-count,
+.minimal-visual-panel #visual-order:empty,
+.minimal-visual-panel #remove-cover-image:disabled {
+  display: none;
+}
+.minimal-visual-panel #gif-visual-panel,
+.minimal-visual-panel #cover-image-panel {
+  margin-top: .5rem;
+}
+.minimal-visual-panel #cover-image-file {
+  max-width: 100%;
+  margin: .5rem 0;
+}

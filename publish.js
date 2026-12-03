@@ -1277,7 +1277,7 @@ async function loadVisuals() {
 
 async function loadProjects() {
   const result = await getJSON("/projects");
-  projectSelect.replaceChildren(new Option("Choose a visual project", ""));
+  projectSelect.replaceChildren(new Option("Animation", ""));
   for (const project of result.projects) {
     projectSelect.add(new Option(project.name, project.name));
   }
@@ -1367,27 +1367,37 @@ async function loadLibraryCovers() {
     }
 
     libraryCoverProject.replaceChildren(
-      new Option("Choose an image project…", "")
+      new Option("Cover image", "")
     );
 
     for (const [project, count] of [...projects].sort()) {
-      libraryCoverProject.add(new Option(`${project} · ${count} images`, project));
+      libraryCoverProject.add(new Option(project, project));
     }
 
-    libraryCoverProject.disabled = !projects.size;
+    libraryCoverProject.add(new Option("Saved cover / Upload image", "__cover_other__"));
+    libraryCoverProject.disabled = false;
     libraryCoverLoaded = true;
 
-    libraryCoverStatus.textContent = projects.size
-      ? `${projects.size} image project(s) available.`
-      : "No Lasu Images projects found.";
+    libraryCoverStatus.textContent = "";
   } catch (error) {
     libraryCoverStatus.textContent = error.message;
+    libraryCoverProject.replaceChildren(
+      new Option("Cover image", ""),
+      new Option("Saved cover / Upload image", "__cover_other__")
+    );
+    libraryCoverProject.disabled = false;
   } finally {
     libraryCoverLoading = false;
   }
 }
 
 libraryCoverProject.addEventListener("change", () => {
+  if (libraryCoverProject.value && visualSourceMode.value !== "cover") {
+    visualSourceMode.value = "cover";
+    visualSourceMode.dispatchEvent(new Event("change"));
+    projectSelect.value = "";
+    loadVisuals().catch(error => setStatus(error.message));
+  }
   if (libraryCoverPending ||
       (coverAsset && validLibraryCoverPath(coverAsset.path))) {
     clearCoverImage();
@@ -1400,9 +1410,7 @@ libraryCoverProject.addEventListener("change", () => {
     entry => entry.path.split("/")[2] === project
   );
 
-  libraryCoverStatus.textContent = entries.length
-    ? `${entries.length} images · choose one as your cover.`
-    : "Choose a Lasu image project.";
+  libraryCoverStatus.textContent = "";
 
   entries.forEach((entry, index) => {
     const button = document.createElement("button");
@@ -1551,9 +1559,7 @@ async function loadThemeCovers() {
       savedThemeCover.value = coverAsset.path;
     }
 
-    themeCoverLibraryStatus.textContent = savedThemeCovers.length
-      ? `${savedThemeCovers.length} saved cover(s) for this theme.`
-      : "No saved covers yet. Upload your first image.";
+    themeCoverLibraryStatus.textContent = "";
   } catch (error) {
     if (version !== themeCoverLibraryVersion || theme !== currentCoverTheme()) return;
     themeCoverLibraryStatus.textContent = `Could not load saved covers: ${error.message}`;
@@ -1907,6 +1913,13 @@ $("#publishing-preset").addEventListener("change", () => {
   setStatus("Automation selection updated. Review the production manifest.");
 });
 projectSelect.addEventListener("change", async () => {
+  if (projectSelect.value && visualSourceMode.value !== "gif") {
+    clearCoverImage();
+    libraryCoverProject.value = "";
+    libraryCoverImages.replaceChildren();
+    visualSourceMode.value = "gif";
+    visualSourceMode.dispatchEvent(new Event("change"));
+  }
   localStorage.setItem("lasu-last-project", projectSelect.value);
   try {
     await loadVisuals();
@@ -2000,7 +2013,7 @@ async function initialize() {
     return;
   }
   try {
-    await Promise.all([loadAudio(), loadProjects(), loadYoutubeDestinations()]);
+    await Promise.all([loadAudio(), loadProjects(), loadYoutubeDestinations(), loadLibraryCovers()]);
     if (visualSourceMode.value === "cover") {
       await Promise.all([loadThemeCovers(), loadLibraryCovers()]);
     }
