@@ -13,6 +13,9 @@ const submitButton = $("#submit-production");
 let reviewedManifestJSON = null;
 let activeProductionID = localStorage.getItem("lasu-active-automation") || "";
 let automationTimer = null;
+let destinationActionBusy = false;
+let destinationProductionID = "";
+const cleanupAttempts = new Set();
 let automationStatusBusy = false;
 let submissionUnconfirmed = localStorage.getItem("lasu-submission-unconfirmed") === "true";
 let submissionInProgress = false;
@@ -1965,7 +1968,8 @@ reviewButton.addEventListener("click", async () => {
       payload: {
         ...submission,
         submission_id: id,
-        approve_youtube_publish: true,
+        render_only: !bothMode(),
+        approve_youtube_publish: bothMode(),
         visual_composition: firstDraft
       }
     };
@@ -2185,6 +2189,8 @@ async function monitorProduction() {
       return;
     }
 
+    if (await showDestinationStage(data, monitoredID)) return;
+
     const sequential = data.kind === "sequential_publication";
     const sequenceLabel = sequential
       ? `Publication ${data.current_index} of 2 · ${routeLabel(data.current_model)} · `
@@ -2327,3 +2333,191 @@ async function monitorProduction() {
   }
 }
 
+
+
+
+
+async function destinationAction(id, action, payload) {
+  const response = await fetch(
+    `${API}/publishing/productions/${id}/${action}`, {
+      method: "POST",
+      headers: {...headers(), "Content-Type": "application/json"},
+      body: JSON.stringify(payload)
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Operation unconfirmed (HTTP ${response.status}). Check cloud status.`);
+  }
+  return response.json();
+}
+
+async function showDestinationStage(data, id) {
+  const panel = $("#destination-panel");
+  const selection = data.destinations;
+
+  if (!selection && !(data.render_ready &&
+      data.render === "completed" &&
+      data.automation === "not_started")) {
+    panel.hidden = true;
+    return false;
+  }
+
+  panel.hidden = false;
+  if (destinationProductionID !== id) {
+    destinationProductionID = id;
+    $("#destination-youtube").checked = true;
+    $("#destination-instagram").checked = false;
+    $("#instagram-caption").value = "";
+    $("#retain-rendered-video").checked = false;
+  }
+
+  $("#rendered-duration").textContent =
+    Number.isFinite(data.output_duration_seconds)
+      ? `Rendered duration: ${data.output_duration_seconds.toFixed(2)} seconds`
+      : "Rendered video ready";
+
+  $("#instagram-options").hidden =
+    !data.instagram_duration_eligible && !selection?.instagram_selected;
+
+  $("#approve-destinations").hidden = Boolean(selection);
+  $("#delete-rendered-video").hidden =
+    !selection?.cleanup_eligible ||
+    !["pending", "retained"].includes(selection.source_cleanup);
+
+  if (selection) {
+    $("#destination-youtube").checked = selection.youtube_selected;
+    $("#destination-instagram").checked = selection.instagram_selected;
+    $("#retain-rendered-video").checked = selection.retain_video;
+    if (selection.instagram_selected) {
+      $("#instagram-account").value = selection.account;
+      $("#instagram-caption").value = selection.caption || "";
+    }
+  }
+
+  for (const control of panel.querySelectorAll("input, select, textarea")) {
+    control.disabled = Boolean(selection);
+  }
+
+  if (!selection) {
+    $("#destination-status").textContent = "Select and approve publishing destinations.";
+    updateTaskReport("Render ready", "Choose where to publish this rendered video.");
+    return true;
+  }
+
+  const states = [];
+  if (selection.youtube_selected) {
+    const terminal = ["completed", "failed"].includes(data.publish);
+    const publication = terminal && data.youtube_status !== "published_verified"
+      ? "publication unconfirmed"
+      : data.youtube_status;
+    states.push(`YouTube: ${publication} (${data.publish || "unconfirmed"})`);
+  }
+  if (selection.instagram_selected) {
+    states.push(`Instagram: ${selection.instagram?.state || "unconfirmed"}`);
+  }
+  states.push(`Temporary video: ${selection.source_cleanup}`);
+  $("#destination-status").textContent = states.join(" · ");
+
+  if (selection.cleanup_eligible &&
+      selection.source_cleanup === "pending" &&
+      !cleanupAttempts.has(id) &&
+      !destinationActionBusy) {
+    cleanupAttempts.add(id);
+    destinationActionBusy = true;
+    try {
+      await destinationAction(id, "cleanup", {approved: true});
+    } catch (error) {
+      $("#destination-status").textContent += " · Cleanup unconfirmed; manual cleanup available.";
+    } finally {
+      destinationActionBusy = false;
+    }
+  }
+
+  if (activeProductionID !== id) return true;
+  reviewButton.disabled = !publicationReady();
+
+  const youtubeVerified = !selection.youtube_selected ||
+    data.youtube_status === "published_verified";
+  const instagramVerified = !selection.instagram_selected ||
+    selection.instagram?.state === "verified";
+
+  if (youtubeVerified && instagramVerified &&
+      selection.source_cleanup === "completed") {
+    await acknowledgeProduction(id);
+    if (activeProductionID !== id) return true;
+    activeProductionID = "";
+    localStorage.removeItem("lasu-active-automation");
+    await renderRecoveries();
+    updateTaskReport("Completed", "Selected publications verified; temporary video cleaned.");
+    return true;
+  }
+
+  const youtubeSettled = !selection.youtube_selected ||
+    ["completed", "failed", "dispatch_rejected"].includes(data.publish);
+  const instagramSettled = !selection.instagram_selected ||
+    ["verified", "failed", "recovery_required"].includes(selection.instagram?.state);
+  const cleanupSettled = ["completed", "retained", "unconfirmed"]
+    .includes(selection.source_cleanup);
+
+  if (youtubeSettled && instagramSettled && cleanupSettled) {
+    updateTaskReport(
+      "Production recorded",
+      "Publication and cleanup results remain available through Check cloud status."
+    );
+    return true;
+  }
+
+  automationTimer = setTimeout(monitorProduction, 5000);
+  return true;
+}
+
+$("#approve-destinations").addEventListener("click", async () => {
+  if (destinationActionBusy || !destinationProductionID) return;
+
+  const id = destinationProductionID;
+  const youtube = $("#destination-youtube").checked;
+  const instagram = !$("#instagram-options").hidden &&
+    $("#destination-instagram").checked;
+
+  if (!youtube && !instagram) {
+    $("#destination-status").textContent = "Select at least one destination.";
+    return;
+  }
+
+  if (!confirm("Publish this rendered video to the selected destinations?")) return;
+
+  destinationActionBusy = true;
+  $("#approve-destinations").disabled = true;
+
+  try {
+    await destinationAction(id, "destinations", {
+      approved: true,
+      youtube,
+      instagram,
+      account: $("#instagram-account").value,
+      caption: $("#instagram-caption").value,
+      retain_video: $("#retain-rendered-video").checked
+    });
+  } catch (error) {
+    $("#destination-status").textContent = error.message;
+  } finally {
+    destinationActionBusy = false;
+    $("#approve-destinations").disabled = false;
+    await monitorProduction();
+  }
+});
+
+$("#delete-rendered-video").addEventListener("click", async () => {
+  if (destinationActionBusy || !destinationProductionID) return;
+  if (!confirm("Delete the temporary rendered video? Published media will not be deleted.")) return;
+
+  destinationActionBusy = true;
+  try {
+    await destinationAction(destinationProductionID, "cleanup", {approved: true});
+  } catch (error) {
+    $("#destination-status").textContent = error.message;
+  } finally {
+    destinationActionBusy = false;
+    await monitorProduction();
+  }
+});

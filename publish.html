@@ -238,7 +238,30 @@
     </details>
 
     <section class="panel compact-publication" aria-label="Publication">
-      <button id="review-manifest" type="button" disabled>Publish to YouTube</button>
+      <button id="review-manifest" type="button" disabled>Prepare video for publishing</button>
+<div id="destination-panel" hidden>
+  <h3>Publishing destinations</h3>
+  <p id="rendered-duration"></p>
+  <label><input type="checkbox" id="destination-youtube" checked> YouTube</label>
+  <div id="instagram-options" hidden>
+    <label><input type="checkbox" id="destination-instagram"> Instagram Reel</label>
+    <label>Instagram account
+      <select id="instagram-account">
+        <option value="izzi13003">@izzi13003</option>
+        <option value="bluedemon808">@bluedemon808</option>
+        <option value="orsi_9090">@orsi_9090</option>
+      </select>
+    </label>
+    <label>Caption
+      <textarea id="instagram-caption" maxlength="2200" rows="3"></textarea>
+    </label>
+  </div>
+  <label><input type="checkbox" id="retain-rendered-video"> Keep rendered video</label>
+  <button type="button" id="approve-destinations">Publish to selected destinations</button>
+  <p id="destination-status" role="status"></p>
+  <button type="button" id="delete-rendered-video" hidden>Delete temporary video</button>
+</div>
+
       <button id="submit-production" type="button" hidden disabled></button>
       <p id="publish-status" role="status" aria-live="polite"></p>
       <details id="publication-history" hidden><summary>Previous productions</summary><section id="publication-recoveries" aria-label="Publication recovery"></section></details>
