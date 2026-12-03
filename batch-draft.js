@@ -87,8 +87,38 @@ function batchRemoveRecovery(id) {
 function batchTransferDraft(record) {
   return batchRecoveryTransaction(
     ["drafts", "submissions"], "readwrite", tx => {
-      const request = tx.objectStore("submissions").add(record);
-      tx.objectStore("drafts").delete("active");
+      const store = tx.objectStore("submissions");
+      const request = store.add(record);
+      request.onsuccess = () => {
+        const readback = store.get(record.submission);
+        readback.onsuccess = () => {
+          try {
+            const saved = readback.result;
+            if (!saved || saved.items.length !== record.items.length) {
+              throw new Error("Submission readback failed.");
+            }
+            for (let index = 0; index < record.items.length; index++) {
+              const expected = record.items[index].source;
+              const actual = saved.items[index].source;
+              if (!(actual.bytes instanceof ArrayBuffer) ||
+                  expected.name !== actual.name ||
+                  expected.type !== actual.type ||
+                  expected.size !== actual.size) {
+                throw new Error("Source metadata verification failed.");
+              }
+              const left = new Uint8Array(expected.bytes);
+              const right = new Uint8Array(actual.bytes);
+              if (!left.length || left.length !== right.length ||
+                  left.some((byte, offset) => byte !== right[offset])) {
+                throw new Error("Source byte verification failed.");
+              }
+            }
+            tx.objectStore("drafts").delete("active");
+          } catch {
+            tx.abort();
+          }
+        };
+      };
       return request;
     }
   );

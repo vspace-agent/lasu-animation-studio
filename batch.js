@@ -15,6 +15,48 @@ let batchDraftWriting = false;
 let batchDraftError = false;
 let batchDraftWrites = Promise.resolve();
 
+async function batchCaptureSource(file) {
+  const bytes = await file.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength !== file.size ||
+      bytes.byteLength > 5 * 1024 * 1024 ||
+      !["image/png", "image/jpeg"].includes(file.type)) {
+    throw new Error("Sprite sheet bytes are unavailable or invalid. Preserve the draft and reselect the original image if necessary.");
+  }
+  return {bytes, name: file.name, type: file.type, size: bytes.byteLength};
+}
+
+async function batchReadSource(item) {
+  const source = item.source || await batchCaptureSource(item.file);
+  if (!(source.bytes instanceof ArrayBuffer) ||
+      !source.bytes.byteLength ||
+      source.bytes.byteLength !== source.size ||
+      source.size > 5 * 1024 * 1024 ||
+      !["image/png", "image/jpeg"].includes(source.type) ||
+      typeof source.name !== "string" || !source.name) {
+    throw new Error("Saved sprite sheet bytes are invalid. Recovery has been preserved.");
+  }
+  return source;
+}
+
+function batchSourceFile(source) {
+  return new File([source.bytes], source.name, {type: source.type});
+}
+
+async function batchCloudRejection(response) {
+  let detail = "";
+  try {
+    const data = await response.json();
+    if (Array.isArray(data.detail)) {
+      detail = data.detail.map(error =>
+        `${(error.loc || []).join(".")}: ${error.msg || "Invalid field"}`
+      ).join("; ");
+    } else if (typeof data.detail === "string") {
+      detail = data.detail;
+    }
+  } catch (_) {}
+  return `Cloud submission unavailable (${response.status})${detail ? ": " + detail.slice(0, 500) : "."}`;
+}
+
 function batchSnapshot() {
   return {
     version: 2,
@@ -22,7 +64,7 @@ function batchSnapshot() {
     project: selectedProject(),
     format: document.querySelector("#batch-format").value,
     items: batchItems.map(item => ({
-      file: item.file,
+      source: item.source,
       selected: item.selected,
       duration: item.duration,
       excluded: item.frames.filter(frame => frame.excluded).map(frame => frame.number)
@@ -236,7 +278,8 @@ batchInput.addEventListener("change", async () => {
   batchSaveButton.disabled = true;
   batchMessage(`Preparing ${files.length} independent previews…`);
   try {
-    const images = await Promise.all(files.map(loadImage));
+    const sources = await Promise.all(files.map(batchCaptureSource));
+    const images = await Promise.all(sources.map(source => loadImage(batchSourceFile(source))));
     if (generation !== batchGeneration) return;
     if (images.some((image) => image.naturalWidth < 4 ||
         image.naturalHeight < 4 ||
@@ -247,7 +290,8 @@ batchInput.addEventListener("change", async () => {
     }
     const items = images.map((image, index) => ({
       number: index + 1,
-      file: files[index],
+      source: sources[index],
+      file: batchSourceFile(sources[index]),
       frames: sliceImage(image, 1),
       selected: true,
       playing: true,
@@ -480,17 +524,24 @@ function batchResumeSubmission(id) {
       const existing = await batchVerifyGroup(record, group);
       if (!existing?.submission_accepted) {
         const items = record.items.slice(group.offset, group.offset + group.count);
-        if (items.reduce((sum, item) => sum + item.file.size, 0) > 25 * 1024 * 1024) {
+        const sources = await Promise.all(items.map(batchReadSource));
+        if (sources.reduce((sum, source) => sum + source.size, 0) > 25 * 1024 * 1024) {
           throw new Error("Upload group exceeds the safe request size.");
         }
 
         // Persist intent before sending: a lost response must never be treated
         // as proof that the server did not receive the upload.
+        sources.forEach((source, index) => {
+          items[index].source = source;
+          delete items[index].file;
+        });
         group.attempted = true;
         await batchPutRecovery(record);
 
         const body = new FormData();
-        items.forEach(item => body.append("sheets", item.file, item.file.name));
+        sources.forEach(source => {
+          body.append("sheets", new Blob([source.bytes], {type: source.type}), source.name);
+        });
         body.append("settings", JSON.stringify(items.map(item => item.settings)));
         body.append("project", record.project);
         body.append("submission_id", group.id);
@@ -499,7 +550,7 @@ function batchResumeSubmission(id) {
           method: "POST", headers: batchCloudHeaders(), body
         });
         if (!response.ok) {
-          throw new Error(`Cloud submission unavailable (${response.status}).`);
+          throw new Error(await batchCloudRejection(response));
         }
         const job = await response.json();
         if (job.id !== group.id || job.total !== group.count ||
@@ -638,7 +689,7 @@ batchSaveButton.addEventListener("click", async () => {
 
   const format = document.querySelector("#batch-format").value;
   const items = selected.map(item => ({
-    file: item.file,
+    source: item.source,
     settings: {
       format,
       duration_ms: item.duration,
@@ -692,7 +743,8 @@ async function batchRestoreDraft() {
     const draft = await batchLoadDraft();
 
     if (draft && draft.stage === "editing") {
-      const images = await Promise.all(draft.items.map(item => loadImage(item.file)));
+      const sources = await Promise.all(draft.items.map(batchReadSource));
+      const images = await Promise.all(sources.map(source => loadImage(batchSourceFile(source))));
       batchItems = images.map((image, index) => {
         const saved = draft.items[index];
         const frames = sliceImage(image, 1);
@@ -701,7 +753,8 @@ async function batchRestoreDraft() {
         }
         return {
           number: index + 1,
-          file: saved.file,
+          source: sources[index],
+          file: batchSourceFile(sources[index]),
           frames,
           selected: saved.selected,
           playing: true,
