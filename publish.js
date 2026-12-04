@@ -1968,8 +1968,8 @@ reviewButton.addEventListener("click", async () => {
       payload: {
         ...submission,
         submission_id: id,
-        render_only: !bothMode(),
-        approve_youtube_publish: bothMode(),
+        render_only: false,
+        approve_youtube_publish: true,
         visual_composition: firstDraft
       }
     };

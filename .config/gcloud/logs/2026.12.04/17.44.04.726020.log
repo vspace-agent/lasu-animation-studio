@@ -1,0 +1,35 @@
+2026-12-04 17:44:04,726 DEBUG    root            Running [gcloud] with arguments: [-v: "None"]
+2026-12-04 17:44:04,775 DEBUG    root            Loaded Command Group: ['gcloud', 'version']
+2026-12-04 17:44:04,777 DEBUG    root            Running [gcloud.version] with arguments: []
+2026-12-04 17:44:04,777 DEBUG    root            Failed to read GCE cache file: [Errno 2] No such file or directory: '/Users/kugel/Sites/lasu-animation-studio/.config/gcloud/gce'
+2026-12-04 17:44:04,780 DEBUG    root            Failed to check metadata server: <urlopen error [Errno 8] nodename nor servname provided, or not known>
+2026-12-04 17:44:04,788 DEBUG    root            Chosen display Format:flattened[no-pad,separator=" "]
+2026-12-04 17:44:04,788 INFO     root            Display format: "flattened[no-pad,separator=" "]"
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___ Google Cloud SDK
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___  
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___ 582.0.0
+
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___ alpha
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___  
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___ 2026.08.21
+
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___ bq
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___  
+2026-12-04 17:44:04,813 INFO     ___FILE_ONLY___ 2.1.37
+
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___ bundled-python3-unix
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___  
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___ 3.14.7
+
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___ core
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___  
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___ 2026.08.21
+
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___ gcloud-crc32c
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___  
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___ 1.0.0
+
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___ gsutil
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___  
+2026-12-04 17:44:04,814 INFO     ___FILE_ONLY___ 5.37
+
