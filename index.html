@@ -7,9 +7,9 @@
   <meta name="description" content="Design, preview and export 16-frame sprite animations.">
   <title>Lasu 🦩 Animation Studio</title>
   <link rel="stylesheet" href="./style.css">
-  <script src="./app.js?v=workspace-clear-v4" defer></script>
-  <script src="./batch-draft.js?v=workspace-clear-v4" defer></script>
-  <script src="./batch.js?v=workspace-clear-v4" defer></script>
+  <script src="./app.js?v=animation-receipts-v1" defer></script>
+  <script src="./batch-draft.js?v=animation-receipts-v1" defer></script>
+  <script src="./batch.js?v=animation-receipts-v1" defer></script>
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
@@ -72,7 +72,7 @@
       <section class="panel" id="batch-animate">
         <p class="eyebrow">02 / Animate and save</p>
         <h2>Animate your sprite sheets</h2>
-        <p>Upload 1–10 sheets. Each becomes its own looping preview. Adjust any animation, select the ones to keep, then save them together to your chosen GCS project.</p>
+        <p>Upload 1–10 sheets. Each becomes its own looping preview. Adjust any animation, select the ones to keep, then save them together to your chosen cloud library project.</p>
         <label class="upload-zone" for="batch-sheets">
           <span>Choose 1–15 independent sprite sheets</span>
           <small>PNG or JPEG · 4 × 4 grid · 16 frames per sheet · maximum 5 MB each</small>
@@ -117,7 +117,7 @@
             <option value="gif">GIF · Continuous loop</option>
             <option value="mp4">MP4 · One cycle</option>
           </select>
-          <button type="button" id="batch-save" disabled>Save selected → GCS</button>
+          <button type="button" id="batch-save" disabled>Save selected → Library</button>
         </div>
         <p id="batch-status" role="status" aria-live="polite"></p>
       </section>
@@ -160,7 +160,7 @@
           <h3>GIF · Continuous loop</h3>
           <p>Repeats automatically, without a cycle limit.</p>
           <div class="export-buttons">
-            <button type="button" data-export="gif" data-action="cloud">Save GIF → GCS</button>
+            <button type="button" data-export="gif" data-action="cloud">Save GIF → Library</button>
             <button type="button" data-export="gif" data-action="download">Download GIF → Device</button>
           </div>
         </div>
@@ -169,7 +169,7 @@
           <h3>MP4 · One animation cycle</h3>
           <p>Plays the selected frames once, without repetition.</p>
           <div class="export-buttons">
-            <button type="button" data-export="mp4" data-action="cloud">Save MP4 → GCS</button>
+            <button type="button" data-export="mp4" data-action="cloud">Save MP4 → Library</button>
             <button type="button" data-export="mp4" data-action="download">Download MP4 → Device</button>
           </div>
         </div>

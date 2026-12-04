@@ -31,7 +31,17 @@ function batchLoadDraft() {
 }
 
 function batchWriteDraft(draft) {
-  return batchDraftOperation("readwrite", store => store.put(draft, "active"));
+  return batchRecoveryTransaction(["drafts", "submissions"], "readwrite", tx => {
+    const request = tx.objectStore("submissions").get(draft.identity);
+    request.onsuccess = () => {
+      if (request.result) {
+        tx.abort();
+        return;
+      }
+      tx.objectStore("drafts").put(draft, "active");
+    };
+    return request;
+  });
 }
 
 function batchDeleteDraft() {
@@ -113,7 +123,13 @@ function batchTransferDraft(record) {
                 throw new Error("Source byte verification failed.");
               }
             }
-            tx.objectStore("drafts").delete("active");
+            const drafts = tx.objectStore("drafts");
+            const active = drafts.get("active");
+            active.onsuccess = () => {
+              if (active.result?.identity === record.submission) {
+                drafts.delete("active");
+              }
+            };
           } catch {
             tx.abort();
           }

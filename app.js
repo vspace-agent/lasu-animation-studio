@@ -435,14 +435,14 @@ async function saveUploadedSheetsToCloud(files) {
   if (!deviceToken) return;
   const project = selectedProject();
   if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(project || "")) {
-    setStatus(`${frames.length} frames loaded. Choose a project to save sheets to GCS.`);
+    setStatus(`${frames.length} frames loaded. Choose a project to save sheets to the library.`);
     return;
   }
 
   const data = new FormData();
   for (const file of files) data.append("sheets", file, file.name);
   data.append("project", project);
-  setStatus(`Saving ${files.length} sprite sheet(s) to GCS…`);
+  setStatus(`Saving ${files.length} sprite sheet(s) to the library…`);
 
   try {
     const response = await fetch(`${API_BASE}/assets/sprites`, {
@@ -456,7 +456,7 @@ async function saveUploadedSheetsToCloud(files) {
     }
     localStorage.setItem(LAST_PROJECT_KEY, project);
     await refreshProjects();
-    setStatus(`${frames.length} frames loaded; sprite sheets saved to GCS in ${project}.`);
+    setStatus(`${frames.length} frames loaded; sprite sheets saved to the library in ${project}.`);
   } catch (error) {
     setStatus(`${frames.length} frames loaded locally. ${error.message}`);
   }
@@ -474,7 +474,7 @@ async function exportAnimation(format, action = "download") {
   const project = cloud ? selectedProject() : null;
   if (cloud) {
     if (!deviceToken) {
-      setStatus("Pair this device before saving to GCS.");
+      setStatus("Pair this device before saving to the library.");
       return;
     }
     if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(project || "")) {
@@ -494,7 +494,7 @@ async function exportAnimation(format, action = "download") {
   const prepared = preparedExports.get(cacheKey);
   if (!cloud && prepared && prepared.signature === signature) {
     if (cloud) {
-      setStatus(`${format.toUpperCase()} already saved to GCS in ${project}.`);
+      setStatus(`${format.toUpperCase()} already saved to the library in ${project}.`);
     } else {
       downloadAnimation(prepared.blob, format);
       setStatus(`${format.toUpperCase()} download started.`);
@@ -514,7 +514,7 @@ async function exportAnimation(format, action = "download") {
   document.querySelectorAll("[data-export]").forEach((button) => {
     button.disabled = true;
   });
-  setStatus(cloud ? `Saving ${format.toUpperCase()} to GCS…`
+  setStatus(cloud ? `Saving ${format.toUpperCase()} to the library…`
                   : `Preparing ${format.toUpperCase()} download…`);
   try {
     const headers = cloud ? { Authorization: `Bearer ${deviceToken}` } : {};
@@ -528,7 +528,7 @@ async function exportAnimation(format, action = "download") {
     if (cloud) {
       localStorage.setItem(LAST_PROJECT_KEY, project);
       await refreshProjects();
-      setStatus(`${format.toUpperCase()} saved to GCS in ${project}.`);
+      setStatus(`${format.toUpperCase()} saved to the library in ${project}.`);
     } else {
       downloadAnimation(blob, format);
       setStatus(`${format.toUpperCase()} download started.`);
