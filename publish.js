@@ -1881,6 +1881,12 @@ shortAudio.onSelectionChange = () => {
   }
 };
 
+$("#short-destination-instagram").addEventListener("change", () => {
+  const selected = $("#short-destination-instagram").checked;
+  $("#short-instagram-account-label").hidden = !selected;
+  $("#short-instagram-account").disabled = !selected;
+});
+
 function syncShortMode() {
   const enabled = shortMode();
   if (composerSelection && (composerSelection.mode === "short") !== enabled) {
@@ -1896,10 +1902,11 @@ function syncShortMode() {
   audioContainer.hidden = enabled;
   $("#jazz-refiner").hidden = enabled;
   shortAudio.setActive(enabled);
+  $("#short-publication-options").hidden = !enabled;
   if (enabled) {
     invalidateReview();
     reviewButton.disabled = true;
-    setStatus("Short audio preparation. Publication is not connected yet.");
+    setStatus("Short publication is in development.");
   }
 }
 

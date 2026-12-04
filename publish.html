@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="./publish.css?v=simple-publication-v1">
   <script src="./short-waveform.js?v=short-refinement-v1" defer></script>
   <script src="./short-audio.js?v=short-composer-v1" defer></script>
-  <script src="./publish.js?v=single-click-publication-v1" defer></script>
+  <script src="./publish.js?v=short-publication-placeholder-v1" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -238,6 +238,20 @@
     </details>
 
     <section class="panel compact-publication" aria-label="Publication">
+      <div id="short-publication-options" hidden>
+        <p>Short publication · In development</p>
+        <label><input type="checkbox" id="short-destination-youtube" checked> YouTube</label>
+        <label><input type="checkbox" id="short-destination-instagram"> Instagram Reel</label>
+        <label id="short-instagram-account-label" hidden>Instagram account
+          <select id="short-instagram-account" disabled>
+            <option value="">Choose account</option>
+            <option value="izzi13003">@izzi13003</option>
+            <option value="bluedemon808">@bluedemon808</option>
+            <option value="orsi_9090">@orsi_9090</option>
+          </select>
+        </label>
+        <p>Planned for videos under 60 seconds. Publication is not available yet.</p>
+      </div>
       <button id="review-manifest" type="button" disabled>Publish</button>
 <div id="destination-panel" hidden>
   <h3>Publishing destinations</h3>
