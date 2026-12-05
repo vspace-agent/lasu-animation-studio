@@ -720,9 +720,37 @@ function audioSelectionReady() {
     : trackCount(selectedModel()) >= 3;
 }
 
+function selectedMoodLab() {
+  return /^shuffle_lab(01|02|03)$/.exec(jazzPreset.value)?.[1] || null;
+}
+
+function chapterRefinements(tracks) {
+  const lab = selectedMoodLab();
+  if (!lab) return Object.fromEntries(jazzPreset.value
+    ? tracks.flatMap(track => track.recordings.map(path => [path, jazzPreset.value]))
+    : []);
+  const presets = Array.from(jazzPreset.options)
+    .map(option => option.value)
+    .filter(value => value.startsWith(`lab${lab}_`));
+  if (presets.length < 2) throw new Error("Mood Lab presets unavailable.");
+  const assignments = new Map();
+  let pool = [];
+  let previous = null;
+  for (const name of [...new Set(tracks.map(track => track.name))].sort()) {
+    if (!pool.length) pool = [...presets];
+    const candidates = pool.filter(preset => preset !== previous);
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+    pool.splice(pool.indexOf(chosen), 1);
+    assignments.set(name, chosen);
+    previous = chosen;
+  }
+  return Object.fromEntries(tracks.flatMap(track =>
+    track.recordings.map(path => [path, assignments.get(track.name)])));
+}
+
 function refinementTitle(base) {
   const title = base.trim();
-  if (!title || !jazzPreset.value) return title;
+  if (!title || !jazzPreset.value || selectedMoodLab()) return title;
   const label = jazzPreset.selectedOptions[0]?.textContent.trim();
   if (!label) throw new Error("Selected refinement name is unavailable.");
   const suffix = ` · ${label}`;
@@ -1703,13 +1731,8 @@ function previewManifest(model = selectedModel()) {
       bucket: "mushroom-house-studio-audio-staging",
       theme: batches.find((batch) => themeKey(batch) === batchSelect.value)?.theme || null,
       batches: selectedBatches,
-      refinements: Object.fromEntries(
-        jazzPreset.value
-          ? selectedBatches.flatMap(batch => batch.tracks.flatMap(track =>
-              track.recordings.map(path => [path, jazzPreset.value])
-            ))
-          : []
-      ),
+      refinements: chapterRefinements(selectedBatches.flatMap(batch => batch.tracks)),
+      ...(selectedMoodLab() ? {refinement_lab: selectedMoodLab()} : {}),
     },
     visual: coverMode ? {
       bucket: "mushroom-house-visual-assets",
