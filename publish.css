@@ -546,3 +546,8 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
 #destination-panel [hidden] {
   display: none !important;
 }
+
+/* Canonical visual selects remain internal to publication and Composer. */
+#visual-project[hidden], #visual-source-mode[hidden] {
+  display: none !important;
+}

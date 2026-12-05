@@ -1278,25 +1278,168 @@ async function loadVisuals() {
   }
 }
 
+
+const visualPicker = $("#visual-project-picker");
+const visualSearch = $("#visual-project-search");
+const visualResults = $("#visual-project-results");
+const visualSearchStatus = $("#visual-project-search-status");
+let visualProjectCatalog = [];
+let visualProjectMatches = [];
+let activeVisualProjectIndex = -1;
+
+function selectedVisualProjectKey() {
+  return visualSourceMode.value === "cover"
+    ? "cover:cover_image" : `gif:${projectSelect.value}`;
+}
+
+function closeVisualProjectResults() {
+  visualResults.hidden = true;
+  visualSearch.setAttribute("aria-expanded", "false");
+  visualSearch.removeAttribute("aria-activedescendant");
+  activeVisualProjectIndex = -1;
+  visualSearch.value = visualProjectCatalog.find(
+    item => item.key === selectedVisualProjectKey()
+  )?.name || "";
+  visualSearchStatus.textContent = `${visualProjectCatalog.length} projects`;
+}
+
+function highlightVisualProject(index) {
+  activeVisualProjectIndex = index;
+  const options = [...visualResults.querySelectorAll('[role="option"]')];
+  options.forEach((option, i) =>
+    option.classList.toggle("theme-active", i === index));
+  if (options[index]) {
+    visualSearch.setAttribute("aria-activedescendant", options[index].id);
+    options[index].scrollIntoView({block: "nearest"});
+  } else {
+    visualSearch.removeAttribute("aria-activedescendant");
+  }
+}
+
+async function selectVisualProject(item) {
+  if (item.key === selectedVisualProjectKey()) {
+    closeVisualProjectResults();
+    return;
+  }
+  clearCoverImage();
+  if (item.kind === "cover") {
+    projectSelect.value = "";
+    visualSourceMode.value = "cover";
+    visualSourceMode.dispatchEvent(new Event("change"));
+    localStorage.setItem("lasu-last-visual-project", item.key);
+    closeVisualProjectResults();
+    await loadVisuals();
+  } else {
+    projectSelect.value = item.project;
+    localStorage.setItem("lasu-last-visual-project", item.key);
+    projectSelect.dispatchEvent(new Event("change", {bubbles: true}));
+    closeVisualProjectResults();
+  }
+}
+
+function showVisualProjectResults(query = "") {
+  const keywords = query.toLowerCase().trim().split(/\\s+/).filter(Boolean);
+  visualProjectMatches = visualProjectCatalog.filter(item =>
+    keywords.every(word => item.searchable.includes(word)));
+  visualResults.replaceChildren();
+  visualProjectMatches.forEach((item, index) => {
+    const option = document.createElement("div");
+    option.id = `visual-project-option-${index}`;
+    option.className = "theme-option";
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(item.key === selectedVisualProjectKey()));
+    option.textContent = item.name;
+    option.addEventListener("mousedown", event => event.preventDefault());
+    option.addEventListener("click", () =>
+      selectVisualProject(item).catch(error => setStatus(error.message)));
+    visualResults.append(option);
+  });
+  if (!visualProjectMatches.length) {
+    const empty = document.createElement("div");
+    empty.className = "theme-empty";
+    empty.textContent = "No matching projects";
+    visualResults.append(empty);
+  }
+  visualResults.hidden = false;
+  visualSearch.setAttribute("aria-expanded", "true");
+  visualSearchStatus.textContent =
+    `${visualProjectMatches.length} of ${visualProjectCatalog.length} projects`;
+  highlightVisualProject(-1);
+}
+
+visualSearch.addEventListener("focus", () => {
+  visualSearch.select();
+  showVisualProjectResults();
+});
+visualSearch.addEventListener("click", () => {
+  if (visualResults.hidden) showVisualProjectResults();
+});
+visualSearch.addEventListener("input", () =>
+  showVisualProjectResults(visualSearch.value));
+visualSearch.addEventListener("keydown", event => {
+  if (event.isComposing) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    closeVisualProjectResults();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (visualResults.hidden) showVisualProjectResults();
+    const count = visualProjectMatches.length;
+    if (!count) return;
+    const direction = event.key === "ArrowDown" ? 1 : -1;
+    highlightVisualProject(activeVisualProjectIndex < 0
+      ? (direction === 1 ? 0 : count - 1)
+      : (activeVisualProjectIndex + direction + count) % count);
+  } else if (event.key === "Enter" && !visualResults.hidden) {
+    event.preventDefault();
+    const item = visualProjectMatches[activeVisualProjectIndex] ||
+      (visualProjectMatches.length === 1 ? visualProjectMatches[0] : null);
+    if (item) selectVisualProject(item).catch(error => setStatus(error.message));
+  } else if (event.key === "Tab") {
+    closeVisualProjectResults();
+  }
+});
+document.addEventListener("pointerdown", event => {
+  if (!visualPicker.contains(event.target)) closeVisualProjectResults();
+});
+visualPicker.addEventListener("focusout", event => {
+  if (!visualPicker.contains(event.relatedTarget) &&
+      !visualResults.matches(":hover")) closeVisualProjectResults();
+});
+
 async function loadProjects() {
   const result = await getJSON("/projects");
-  projectSelect.replaceChildren(new Option("Animation", ""));
+  projectSelect.replaceChildren(new Option("", ""));
   for (const project of result.projects) {
     projectSelect.add(new Option(project.name, project.name));
   }
-  projectSelect.disabled = result.projects.length === 0;
-  const last = localStorage.getItem("lasu-last-project");
-  if (result.projects.length) {
-    projectSelect.value = result.projects.some((item) => item.name === last)
-      ? last : result.projects[0].name;
+  projectSelect.disabled = !result.projects.length;
+  visualProjectCatalog = [
+    {key: "cover:cover_image", kind: "cover", name: "cover_image",
+     searchable: "cover_image cover image static still"},
+    ...result.projects.map(project => ({
+      key: `gif:${project.name}`, kind: "gif", project: project.name,
+      name: project.name,
+      searchable: `${project.name} ${project.name.replaceAll("_", " ")} animation gif`.toLowerCase()
+    }))
+  ].sort((a, b) => a.name.localeCompare(b.name));
+  visualSearch.disabled = false;
+  const last = localStorage.getItem("lasu-last-visual-project") ||
+    `gif:${localStorage.getItem("lasu-last-project") || ""}`;
+  const initial = visualProjectCatalog.find(item => item.key === last) ||
+    visualProjectCatalog.find(item => item.kind === "gif") ||
+    visualProjectCatalog[0];
+  if (initial.kind === "cover") {
+    await selectVisualProject(initial);
+  } else {
+    projectSelect.value = initial.project;
+    closeVisualProjectResults();
     await loadVisuals();
   }
 }
 
-
 // Independent visual source selection; never modify the selected GIF order.
 const visualSourceMode = $("#visual-source-mode");
-const coverFileInput = $("#cover-image-file");
 const coverPreview = $("#cover-image-preview");
 const coverStatus = $("#cover-image-status");
 const removeCoverButton = $("#remove-cover-image");
@@ -1309,7 +1452,6 @@ let savedThemeCovers = [];
 
 const LIBRARY_COVER_BASE =
   "https://raw.githubusercontent.com/asopozala-prog/mushroom-lasu-visual-library/main/";
-const libraryCoverProject = $("#library-cover-project");
 const libraryCoverStatus = $("#library-cover-status");
 const libraryCoverImages = $("#library-cover-images");
 let libraryCoverEntries = [];
@@ -1319,7 +1461,10 @@ let libraryCoverPending = false;
 
 function validLibraryCoverPath(path) {
   return typeof path === "string" &&
-    /^images\/Lasu_images\/[a-z0-9][a-z0-9_-]{0,79}\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(path);
+    (
+      /^images\/Lasu_images\/[a-z0-9][a-z0-9_-]{0,79}\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(path) ||
+      /^images\/covers\/cover_uploads\/[0-9a-f]{64}\.(png|jpg|webp|heic|heif)$/.test(path)
+    );
 }
 
 function validSelectedCover(path, theme) {
@@ -1340,7 +1485,7 @@ async function loadLibraryCovers() {
   if (libraryCoverLoaded || libraryCoverLoading) return;
 
   libraryCoverLoading = true;
-  libraryCoverStatus.textContent = "Loading Lasu image projects…";
+  libraryCoverStatus.textContent = "Loading cover images…";
 
   try {
     const response = await fetch(LIBRARY_COVER_BASE + "catalog.json", {
@@ -1362,65 +1507,26 @@ async function loadLibraryCovers() {
       entry.bytes > 0
     );
 
-    const projects = new Map();
-
-    for (const entry of libraryCoverEntries) {
-      const project = entry.path.split("/")[2];
-      projects.set(project, (projects.get(project) || 0) + 1);
-    }
-
-    libraryCoverProject.replaceChildren(
-      new Option("Cover image", "")
-    );
-
-    for (const [project, count] of [...projects].sort()) {
-      libraryCoverProject.add(new Option(project, project));
-    }
-
-    libraryCoverProject.add(new Option("Saved cover / Upload image", "__cover_other__"));
-    libraryCoverProject.disabled = false;
     libraryCoverLoaded = true;
+    if (visualSourceMode.value === "cover") renderLibraryCovers();
 
     libraryCoverStatus.textContent = "";
   } catch (error) {
     libraryCoverStatus.textContent = error.message;
-    libraryCoverProject.replaceChildren(
-      new Option("Cover image", ""),
-      new Option("Saved cover / Upload image", "__cover_other__")
-    );
-    libraryCoverProject.disabled = false;
   } finally {
     libraryCoverLoading = false;
   }
 }
 
-libraryCoverProject.addEventListener("change", () => {
-  if (libraryCoverProject.value && visualSourceMode.value !== "cover") {
-    visualSourceMode.value = "cover";
-    visualSourceMode.dispatchEvent(new Event("change"));
-    projectSelect.value = "";
-    loadVisuals().catch(error => setStatus(error.message));
-  }
-  if (libraryCoverPending ||
-      (coverAsset && validLibraryCoverPath(coverAsset.path))) {
-    clearCoverImage();
-  }
-
+function renderLibraryCovers() {
   libraryCoverImages.replaceChildren();
-
-  const project = libraryCoverProject.value;
-  const entries = libraryCoverEntries.filter(
-    entry => entry.path.split("/")[2] === project
-  );
-
-  libraryCoverStatus.textContent = "";
-
+  const entries = libraryCoverEntries;
   entries.forEach((entry, index) => {
     const button = document.createElement("button");
     button.type = "button";
     button.dataset.path = entry.path;
     button.setAttribute("aria-pressed", "false");
-    button.setAttribute("aria-label", `Select image ${index + 1} from ${project}`);
+    button.setAttribute("aria-label", `Select cover image ${index + 1}`);
 
     const image = document.createElement("img");
     image.alt = `Image ${index + 1}`;
@@ -1432,14 +1538,15 @@ libraryCoverProject.addEventListener("change", () => {
     button.addEventListener("click", () => selectLibraryCover(entry, index + 1));
     libraryCoverImages.append(button);
   });
-});
+  syncLibraryCoverSelection();
+}
 
 async function selectLibraryCover(entry, number) {
   clearCoverImage();
 
   const version = coverSelectionVersion;
   const controller = new AbortController();
-  coverUploadController = controller;
+  coverSelectionController = controller;
   libraryCoverPending = true;
   removeCoverButton.disabled = false;
   coverStatus.textContent = "Loading original library image…";
@@ -1500,7 +1607,7 @@ async function selectLibraryCover(entry, number) {
   } finally {
     if (version === coverSelectionVersion) {
       libraryCoverPending = false;
-      coverUploadController = null;
+      coverSelectionController = null;
     }
   }
 }
@@ -1524,7 +1631,6 @@ async function loadThemeCovers() {
   savedThemeCovers = [];
   savedThemeCover.replaceChildren(new Option("Choose a saved cover…", ""));
   savedThemeCover.disabled = true;
-  coverFileInput.disabled = !theme;
 
   if (!theme) {
     themeCoverLibraryStatus.textContent = "Choose an audio theme first.";
@@ -1581,7 +1687,7 @@ savedThemeCover.addEventListener("change", async () => {
   savedThemeCover.value = path;
   const version = coverSelectionVersion;
   const controller = new AbortController();
-  coverUploadController = controller;
+  coverSelectionController = controller;
   removeCoverButton.disabled = false;
   coverStatus.textContent = "Loading saved cover…";
 
@@ -1620,23 +1726,22 @@ savedThemeCover.addEventListener("change", async () => {
     coverAsset = null;
     coverStatus.textContent = error.message;
   } finally {
-    if (version === coverSelectionVersion) coverUploadController = null;
+    if (version === coverSelectionVersion) coverSelectionController = null;
   }
 });
 
 let coverAsset = null;
 let coverObjectURL = null;
-let coverUploadController = null;
+let coverSelectionController = null;
 let coverSelectionVersion = 0;
 
 function clearCoverImage() {
   libraryCoverPending = false;
   coverSelectionVersion++;
-  coverUploadController?.abort();
-  coverUploadController = null;
+  coverSelectionController?.abort();
+  coverSelectionController = null;
   coverAsset = null;
   savedThemeCover.value = "";
-  coverFileInput.value = "";
   if (coverObjectURL) URL.revokeObjectURL(coverObjectURL);
   coverObjectURL = null;
   coverPreview.removeAttribute("src");
@@ -1654,86 +1759,12 @@ visualSourceMode.addEventListener("change", () => {
   if (coverMode) {
     loadThemeCovers();
     loadLibraryCovers();
+    renderLibraryCovers();
   }
   invalidateReview();
 });
 
 removeCoverButton.addEventListener("click", clearCoverImage);
-
-coverFileInput.addEventListener("change", async () => {
-  const file = coverFileInput.files?.[0];
-  clearCoverImage();
-  if (!file) return;
-
-  const theme = currentCoverTheme();
-  if (!theme) {
-    coverStatus.textContent = "Choose an audio batch theme first.";
-    return;
-  }
-
-  if (!file.size || file.size > 20 * 1024 * 1024) {
-    coverStatus.textContent = "Choose a non-empty image no larger than 20 MiB.";
-    return;
-  }
-
-  const version = coverSelectionVersion;
-  const controller = new AbortController();
-  coverUploadController = controller;
-  removeCoverButton.disabled = false;
-
-  coverObjectURL = URL.createObjectURL(file);
-  coverPreview.onerror = () => {
-    if (version !== coverSelectionVersion) return;
-    coverPreview.hidden = true;
-  };
-  coverPreview.onload = () => {
-    if (version === coverSelectionVersion) coverPreview.hidden = false;
-  };
-  coverPreview.src = coverObjectURL;
-  coverStatus.textContent = "Uploading original image to private Lasu storage…";
-
-  try {
-    const body = new FormData();
-    body.append("image", file, file.name);
-    body.append("theme", theme);
-
-    const response = await fetch(`${API}/assets/cover`, {
-      method: "POST",
-      headers: {"Authorization": `Bearer ${token}`},
-      body,
-      signal: controller.signal,
-    });
-
-    const result = await response.json();
-    if (version !== coverSelectionVersion) return;
-
-    if (!response.ok) {
-      throw new Error(typeof result.detail === "string"
-        ? result.detail : `Cover upload failed (HTTP ${response.status}).`);
-    }
-
-    if (theme !== currentCoverTheme() || !validThemeCoverPath(result.path, theme)) {
-      throw new Error("Invalid cover upload receipt.");
-    }
-
-    if (result.size_bytes !== file.size) {
-      throw new Error("Uploaded image size does not match the selected file.");
-    }
-
-    coverAsset = result;
-    coverStatus.textContent =
-      `${result.name} · ${result.width} × ${result.height} · Saved to theme library`;
-    invalidateReview();
-    loadThemeCovers();
-  } catch (error) {
-    if (version !== coverSelectionVersion) return;
-    coverAsset = null;
-    coverStatus.textContent = error.message;
-  } finally {
-    if (version === coverSelectionVersion) coverUploadController = null;
-  }
-});
-
 
 function previewManifest(model = selectedModel()) {
   if (shortMode()) throw new Error("Short publication is not connected yet.");
@@ -1744,9 +1775,9 @@ function previewManifest(model = selectedModel()) {
   }
   const coverMode = visualSourceMode.value === "cover";
   if (coverMode) {
-    if (coverUploadController) throw new Error("Cover upload is still in progress.");
+    if (coverSelectionController) throw new Error("Cover image is still loading.");
     if (!coverAsset || !validSelectedCover(coverAsset.path, currentCoverTheme())) {
-      throw new Error("Select a library image, saved theme cover or upload one cover image.");
+      throw new Error("Select a cover image from the visual library.");
     }
   } else {
     if (!selectedGifPaths.length) throw new Error("Select at least one GIF.");
@@ -1922,7 +1953,6 @@ $("#publishing-preset").addEventListener("change", () => {
 projectSelect.addEventListener("change", async () => {
   if (projectSelect.value && visualSourceMode.value !== "gif") {
     clearCoverImage();
-    libraryCoverProject.value = "";
     libraryCoverImages.replaceChildren();
     visualSourceMode.value = "gif";
     visualSourceMode.dispatchEvent(new Event("change"));
