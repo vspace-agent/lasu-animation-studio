@@ -1194,7 +1194,7 @@ function updateGifSelection() {
     const index = selectedGifPaths.indexOf(card.dataset.path);
     const chosen = index >= 0;
     card.classList.toggle("selected", chosen);
-    card.hidden = chosen;
+    card.hidden = false;
     card.querySelector('input[type="checkbox"]').checked = chosen;
     card.querySelector(".publish-card-order").textContent =
       chosen ? String(gifIdentityNumber(card.dataset.path)) : "";
