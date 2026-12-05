@@ -1286,10 +1286,11 @@ const visualSearchStatus = $("#visual-project-search-status");
 let visualProjectCatalog = [];
 let visualProjectMatches = [];
 let activeVisualProjectIndex = -1;
+let selectedImageProject = "cover_image";
 
 function selectedVisualProjectKey() {
   return visualSourceMode.value === "cover"
-    ? "cover:cover_image" : `gif:${projectSelect.value}`;
+    ? `cover:${selectedImageProject}` : `gif:${projectSelect.value}`;
 }
 
 function closeVisualProjectResults() {
@@ -1323,6 +1324,7 @@ async function selectVisualProject(item) {
   }
   clearCoverImage();
   if (item.kind === "cover") {
+    selectedImageProject = item.project;
     projectSelect.value = "";
     visualSourceMode.value = "cover";
     visualSourceMode.dispatchEvent(new Event("change"));
@@ -1348,7 +1350,7 @@ function showVisualProjectResults(query = "") {
     option.className = "theme-option";
     option.setAttribute("role", "option");
     option.setAttribute("aria-selected", String(item.key === selectedVisualProjectKey()));
-    option.textContent = item.name;
+    option.textContent = item.name + (item.key === "cover:cover_image" ? "" : item.kind === "cover" ? " · Image" : " · Animation");
     option.addEventListener("mousedown", event => event.preventDefault());
     option.addEventListener("click", () =>
       selectVisualProject(item).catch(error => setStatus(error.message)));
@@ -1409,14 +1411,22 @@ visualPicker.addEventListener("focusout", event => {
 
 async function loadProjects() {
   const result = await getJSON("/projects");
+  await loadLibraryCovers();
   projectSelect.replaceChildren(new Option("", ""));
   for (const project of result.projects) {
     projectSelect.add(new Option(project.name, project.name));
   }
   projectSelect.disabled = !result.projects.length;
   visualProjectCatalog = [
-    {key: "cover:cover_image", kind: "cover", name: "cover_image",
-     searchable: "cover_image cover image static still"},
+    {key: "cover:cover_image", kind: "cover", project: "cover_image",
+     name: "cover_image", searchable: "cover_image cover image historical story theme"},
+    ...[...new Set(libraryCoverEntries
+      .filter(entry => entry.path.startsWith("images/Lasu_images/"))
+      .map(entry => entry.path.split("/")[2]))].map(project => ({
+        key: `cover:${project}`, kind: "cover", project,
+        name: project,
+        searchable: `${project} ${project.replaceAll("_", " ")} image still`.toLowerCase()
+    })),
     ...result.projects.map(project => ({
       key: `gif:${project.name}`, kind: "gif", project: project.name,
       name: project.name,
@@ -1443,13 +1453,6 @@ const visualSourceMode = $("#visual-source-mode");
 const coverPreview = $("#cover-image-preview");
 const coverStatus = $("#cover-image-status");
 const removeCoverButton = $("#remove-cover-image");
-const savedThemeCover = $("#saved-theme-cover");
-const themeCoverLibraryStatus = $("#theme-cover-library-status");
-
-let themeCoverLibraryVersion = 0;
-let savedThemeCovers = [];
-
-
 const LIBRARY_COVER_BASE =
   "https://raw.githubusercontent.com/asopozala-prog/mushroom-lasu-visual-library/main/";
 const libraryCoverStatus = $("#library-cover-status");
@@ -1463,14 +1466,20 @@ function validLibraryCoverPath(path) {
   return typeof path === "string" &&
     (
       /^images\/Lasu_images\/[a-z0-9][a-z0-9_-]{0,79}\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(path) ||
-      /^images\/covers\/cover_uploads\/[0-9a-f]{64}\.(png|jpg|webp|heic|heif)$/.test(path)
+      /^images\/covers\/cover_uploads\/[0-9a-f]{64}\.(png|jpg|webp|heic|heif)$/.test(path) ||
+      /^images\/covers\/by_theme\/([a-z0-9_]{1,200})\/\1_[0-9]{2,}\.(png|jpg|webp|heic|heif)$/.test(path)
     );
 }
 
-function validSelectedCover(path, theme) {
-  return validThemeCoverPath(path, theme) ||
-    (validLibraryCoverPath(path) &&
-      libraryCoverEntries.some(entry => entry.path === path));
+function imageProjectForPath(path) {
+  return path.startsWith("images/Lasu_images/")
+    ? path.split("/")[2] : "cover_image";
+}
+
+function validSelectedCover(path) {
+  return validLibraryCoverPath(path) &&
+    imageProjectForPath(path) === selectedImageProject &&
+    libraryCoverEntries.some(entry => entry.path === path);
 }
 
 function syncLibraryCoverSelection() {
@@ -1502,7 +1511,10 @@ async function loadLibraryCovers() {
 
     libraryCoverEntries = catalog.assets.filter(entry =>
       validLibraryCoverPath(entry.path) &&
-      entry.sha256 === entry.path.split("/").pop().split(".")[0] &&
+      entry.workspace_archived !== true &&
+      /^[0-9a-f]{64}$/.test(entry.sha256) &&
+      (entry.path.startsWith("images/covers/by_theme/") ||
+       entry.sha256 === entry.path.split("/").pop().split(".")[0]) &&
       Number.isSafeInteger(entry.bytes) &&
       entry.bytes > 0
     );
@@ -1520,7 +1532,9 @@ async function loadLibraryCovers() {
 
 function renderLibraryCovers() {
   libraryCoverImages.replaceChildren();
-  const entries = libraryCoverEntries;
+  const entries = libraryCoverEntries.filter(entry =>
+    imageProjectForPath(entry.path) === selectedImageProject);
+  libraryCoverStatus.textContent = `${entries.length} images`;
   entries.forEach((entry, index) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -1529,7 +1543,9 @@ function renderLibraryCovers() {
     button.setAttribute("aria-label", `Select cover image ${index + 1}`);
 
     const image = document.createElement("img");
-    image.alt = `Image ${index + 1}`;
+    image.alt = entry.path.startsWith("images/covers/by_theme/")
+      ? entry.path.split("/")[3].replaceAll("_", " ")
+      : `Image ${index + 1}`;
     image.loading = "lazy";
     image.decoding = "async";
     image.src = LIBRARY_COVER_BASE + entry.path;
@@ -1595,7 +1611,7 @@ async function selectLibraryCover(entry, number) {
     coverPreview.src = coverObjectURL;
 
     coverStatus.textContent =
-      `Library image ${number} · ${entry.path.split("/")[2]} · Selected`;
+      `Image ${number} · ${imageProjectForPath(entry.path)} · Selected`;
 
     syncLibraryCoverSelection();
     invalidateReview();
@@ -1612,124 +1628,6 @@ async function selectLibraryCover(entry, number) {
   }
 }
 
-function currentCoverTheme() {
-  const theme = batchSelect.value;
-  return /^[a-z0-9_]{1,200}$/.test(theme) ? theme : "";
-}
-
-function validThemeCoverPath(path, theme) {
-  if (!theme || typeof path !== "string") return false;
-  const prefix = `images/covers/by_theme/${theme}/${theme}_`;
-  return path.startsWith(prefix) &&
-    /^[0-9]{2,}\.(png|jpg|webp|heic|heif)$/.test(path.slice(prefix.length));
-}
-
-async function loadThemeCovers() {
-  const version = ++themeCoverLibraryVersion;
-  const theme = currentCoverTheme();
-
-  savedThemeCovers = [];
-  savedThemeCover.replaceChildren(new Option("Choose a saved cover…", ""));
-  savedThemeCover.disabled = true;
-
-  if (!theme) {
-    themeCoverLibraryStatus.textContent = "Choose an audio theme first.";
-    return;
-  }
-
-  themeCoverLibraryStatus.textContent = "Loading saved covers…";
-
-  try {
-    const result = await getJSON(
-      `/assets/covers?theme=${encodeURIComponent(theme)}`
-    );
-
-    if (version !== themeCoverLibraryVersion || theme !== currentCoverTheme()) return;
-
-    if (result.theme !== theme || !Array.isArray(result.covers)) {
-      throw new Error("Invalid cover collection.");
-    }
-
-    savedThemeCovers = result.covers.filter(
-      cover => validThemeCoverPath(cover.path, theme) &&
-        cover.name === cover.path.split("/").pop()
-    );
-
-    for (const cover of savedThemeCovers) {
-      savedThemeCover.add(new Option(
-        `Cover ${String(cover.number).padStart(2, "0")} · ${cover.name}`,
-        cover.path
-      ));
-    }
-
-    savedThemeCover.disabled = !savedThemeCovers.length;
-
-    if (coverAsset && savedThemeCovers.some(cover => cover.path === coverAsset.path)) {
-      savedThemeCover.value = coverAsset.path;
-    }
-
-    themeCoverLibraryStatus.textContent = "";
-  } catch (error) {
-    if (version !== themeCoverLibraryVersion || theme !== currentCoverTheme()) return;
-    themeCoverLibraryStatus.textContent = `Could not load saved covers: ${error.message}`;
-  }
-}
-
-savedThemeCover.addEventListener("change", async () => {
-  const path = savedThemeCover.value;
-  const theme = currentCoverTheme();
-  const cover = savedThemeCovers.find(item => item.path === path);
-
-  clearCoverImage();
-
-  if (!cover || !validThemeCoverPath(path, theme)) return;
-
-  savedThemeCover.value = path;
-  const version = coverSelectionVersion;
-  const controller = new AbortController();
-  coverSelectionController = controller;
-  removeCoverButton.disabled = false;
-  coverStatus.textContent = "Loading saved cover…";
-
-  try {
-    const query = new URLSearchParams({theme, name: cover.name});
-    const response = await fetch(`${API}/assets/covers/file?${query}`, {
-      headers: {"Authorization": `Bearer ${token}`},
-      signal: controller.signal,
-    });
-
-    if (!response.ok) throw new Error(`Cover download failed (HTTP ${response.status}).`);
-
-    const image = await response.blob();
-
-    if (version !== coverSelectionVersion || theme !== currentCoverTheme()) return;
-
-    if (!image.size || image.size !== Number(cover.size_bytes)) {
-      throw new Error("Saved cover size does not match the stored asset.");
-    }
-
-    coverObjectURL = URL.createObjectURL(image);
-    coverPreview.onload = () => {
-      if (version === coverSelectionVersion) coverPreview.hidden = false;
-    };
-    coverPreview.onerror = () => {
-      if (version !== coverSelectionVersion) return;
-      coverPreview.hidden = true;
-      coverStatus.textContent = `${cover.name} · Selected (preview format unsupported by this browser)`;
-    };
-    coverPreview.src = coverObjectURL;
-    coverAsset = cover;
-    coverStatus.textContent = `${cover.name} · Saved cover selected`;
-    invalidateReview();
-  } catch (error) {
-    if (version !== coverSelectionVersion) return;
-    coverAsset = null;
-    coverStatus.textContent = error.message;
-  } finally {
-    if (version === coverSelectionVersion) coverSelectionController = null;
-  }
-});
-
 let coverAsset = null;
 let coverObjectURL = null;
 let coverSelectionController = null;
@@ -1741,7 +1639,6 @@ function clearCoverImage() {
   coverSelectionController?.abort();
   coverSelectionController = null;
   coverAsset = null;
-  savedThemeCover.value = "";
   if (coverObjectURL) URL.revokeObjectURL(coverObjectURL);
   coverObjectURL = null;
   coverPreview.removeAttribute("src");
@@ -1757,7 +1654,6 @@ visualSourceMode.addEventListener("change", () => {
   $("#cover-image-panel").hidden = !coverMode;
   $("#gif-visual-panel").hidden = coverMode;
   if (coverMode) {
-    loadThemeCovers();
     loadLibraryCovers();
     renderLibraryCovers();
   }
@@ -1776,7 +1672,7 @@ function previewManifest(model = selectedModel()) {
   const coverMode = visualSourceMode.value === "cover";
   if (coverMode) {
     if (coverSelectionController) throw new Error("Cover image is still loading.");
-    if (!coverAsset || !validSelectedCover(coverAsset.path, currentCoverTheme())) {
+    if (!coverAsset || !validSelectedCover(coverAsset.path)) {
       throw new Error("Select a cover image from the visual library.");
     }
   } else {
@@ -1875,10 +1771,9 @@ $("#save-gif-selection").addEventListener("click", async () => {
 });
 
 batchSelect.addEventListener("change", () => {
-  clearCoverImage();
   descriptionEdited = false;
   renderAudio();
-  if (visualSourceMode.value === "cover") loadThemeCovers();
+  invalidateReview();
 });
 function shortMode() {
   return $("#publishing-preset").value === "short";
@@ -2049,10 +1944,7 @@ async function initialize() {
     return;
   }
   try {
-    await Promise.all([loadAudio(), loadProjects(), loadYoutubeDestinations(), loadLibraryCovers()]);
-    if (visualSourceMode.value === "cover") {
-      await Promise.all([loadThemeCovers(), loadLibraryCovers()]);
-    }
+    await Promise.all([loadAudio(), loadProjects(), loadYoutubeDestinations()]);
     refreshPublicationDescription();
     $("#publish-auth").textContent = "";
     if (/^[0-9a-f]{32}$/.test(activeProductionID) &&
