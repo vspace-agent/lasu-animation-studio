@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#f2f0e9">
   <title>Lasu · Upload Images &amp; GIFs</title>
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./upload.css">
-  <script src="./upload.js?v=direct-gif-v1" defer></script>
+  <link rel="stylesheet" href="./upload.css?v=8f7ccbd8a85f65ad">
+  <script src="./upload.js?v=0f43077ef9b7d5c6" defer></script>
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
@@ -32,8 +32,17 @@
         <button type="submit">Pair Device</button>
       </form>
       <form id="upload-form">
-        <label for="project">Project</label>
-        <select id="project" required disabled>
+        <label for="project-search">Project</label>
+        <div id="project-picker" class="theme-picker">
+          <input id="project-search" class="theme-search" type="search"
+            placeholder="Choose a project…" autocomplete="off" disabled
+            role="combobox" aria-autocomplete="list" aria-expanded="false"
+            aria-controls="project-results">
+          <div id="project-results" class="theme-results" role="listbox"
+            aria-label="Available projects" hidden></div>
+          <small id="project-search-status" role="status"></small>
+        </div>
+        <select id="project" hidden disabled>
           <option value="">Loading projects…</option>
         </select>
         <div id="new-project-controls" hidden>

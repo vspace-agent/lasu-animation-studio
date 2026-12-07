@@ -41,6 +41,8 @@ function updateControls() {
   const isNew = $("project").value === "__new__";
 
   $("project").disabled = busy || !projectsLoaded;
+  $("project-search").disabled = busy || !projectsLoaded;
+  if (busy) closeProjectResults();
   $("new-project").disabled = busy;
   $("image-files").disabled = busy;
 
@@ -91,6 +93,7 @@ async function loadProjects(preferred = "") {
   select.add(new Option("+ New Project", "__new__"));
   if (projects.has(preferred)) select.value = preferred;
   projectsLoaded = true;
+  closeProjectResults();
   updateControls();
 }
 
@@ -172,7 +175,124 @@ function addFiles(files) {
   renderSelection();
 }
 
+
+const projectPicker = $("project-picker");
+const projectSearch = $("project-search");
+const projectResults = $("project-results");
+const projectSearchStatus = $("project-search-status");
+let projectMatches = [];
+let activeProjectIndex = -1;
+
+function projectOptions() {
+  return Array.from($("project").options).filter(option => option.value);
+}
+
+function closeProjectResults() {
+  projectResults.hidden = true;
+  projectSearch.setAttribute("aria-expanded", "false");
+  projectSearch.removeAttribute("aria-activedescendant");
+  activeProjectIndex = -1;
+  const select = $("project");
+  projectSearch.value = select.value
+    ? select.options[select.selectedIndex].text : "";
+  projectSearchStatus.textContent = projectsLoaded
+    ? `${projectOptions().filter(option => option.value !== "__new__").length} projects`
+    : "";
+}
+
+function highlightProject(index) {
+  activeProjectIndex = index;
+  const options = [...projectResults.querySelectorAll('[role="option"]')];
+  options.forEach((option, i) =>
+    option.classList.toggle("theme-active", i === index));
+  if (options[index]) {
+    projectSearch.setAttribute("aria-activedescendant", options[index].id);
+    options[index].scrollIntoView({block: "nearest"});
+  } else {
+    projectSearch.removeAttribute("aria-activedescendant");
+  }
+}
+
+function selectUploadProject(item) {
+  if (busy || !projectsLoaded) return;
+  $("project").value = item.value;
+  $("project").dispatchEvent(new Event("change", {bubbles: true}));
+  closeProjectResults();
+  if (item.value === "__new__") $("new-project").focus();
+}
+
+function showProjectResults(query = "") {
+  if (busy || !projectsLoaded) return;
+  const keywords = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const options = projectOptions();
+  const existing = options.filter(option => option.value !== "__new__");
+  projectMatches = existing.filter(option =>
+    keywords.every(word => option.text.toLowerCase().includes(word)));
+  const count = projectMatches.length;
+  const create = options.find(option => option.value === "__new__");
+  if (create) projectMatches.push(create);
+  projectResults.replaceChildren();
+  projectMatches.forEach((item, index) => {
+    const option = document.createElement("div");
+    option.id = `upload-project-option-${index}`;
+    option.className = "theme-option";
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", String(item.value === $("project").value));
+    option.textContent = item.text;
+    option.addEventListener("mousedown", event => event.preventDefault());
+    option.addEventListener("click", () => selectUploadProject(item));
+    projectResults.append(option);
+  });
+  projectResults.hidden = false;
+  projectSearch.setAttribute("aria-expanded", "true");
+  projectSearchStatus.textContent = `${count} of ${existing.length} projects`;
+  highlightProject(-1);
+}
+
+projectSearch.addEventListener("focus", () => {
+  projectSearch.select();
+  showProjectResults();
+});
+projectSearch.addEventListener("click", () => {
+  if (projectResults.hidden) showProjectResults();
+});
+projectSearch.addEventListener("input", () => {
+  $("project").value = "";
+  updateControls();
+  showProjectResults(projectSearch.value);
+});
+projectSearch.addEventListener("keydown", event => {
+  if (event.isComposing) return;
+  if (event.key === "Escape" || event.key === "Tab") {
+    if (event.key === "Escape") event.preventDefault();
+    closeProjectResults();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (projectResults.hidden) showProjectResults();
+    const count = projectMatches.length;
+    if (!count) return;
+    const direction = event.key === "ArrowDown" ? 1 : -1;
+    highlightProject(activeProjectIndex < 0
+      ? (direction === 1 ? 0 : count - 1)
+      : (activeProjectIndex + direction + count) % count);
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    if (projectResults.hidden) return;
+    const item = projectMatches[activeProjectIndex] ||
+      (projectMatches.length === 1 ? projectMatches[0] : null);
+    if (item) selectUploadProject(item);
+  }
+});
+document.addEventListener("pointerdown", event => {
+  if (!projectPicker.contains(event.target)) closeProjectResults();
+});
+projectPicker.addEventListener("focusout", event => {
+  if (!projectPicker.contains(event.relatedTarget) &&
+      !projectResults.matches(":hover")) closeProjectResults();
+});
+
 $("project").addEventListener("change", updateControls);
+
 $("new-project").addEventListener("input", updateControls);
 $("image-files").addEventListener("change", event => {
   addFiles(event.target.files);
@@ -334,6 +454,7 @@ $("upload-form").addEventListener("submit", async event => {
       if ($("project").value !== project) {
         $("project").value = "__new__";
         $("new-project").value = project;
+        closeProjectResults();
       }
     } catch {
       status(`All ${count} files saved to ${project}. Project refresh failed.`);
