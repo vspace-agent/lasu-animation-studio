@@ -721,7 +721,51 @@ function audioSelectionReady() {
 }
 
 function selectedMoodLab() {
-  return /^shuffle_lab(01|02|03)$/.exec(jazzPreset.value)?.[1] || null;
+  return /^shuffle_lab(01|02|03|04)$/.exec(jazzPreset.value)?.[1] || null;
+}
+
+const refinerIntensityValues = new Map();
+
+function selectedRefinerOptions() {
+  const lab = selectedMoodLab();
+  return lab
+    ? Array.from(jazzPreset.options).filter(option => option.value.startsWith(`lab${lab}_`))
+    : Array.from(jazzPreset.selectedOptions).filter(option => option.value);
+}
+
+function selectedRefinerIntensities() {
+  return Object.fromEntries(selectedRefinerOptions().map(option =>
+    [option.value, refinerIntensityValues.get(option.value) ?? 100]));
+}
+
+function updateRefinerIntensitySettings() {
+  const box = $("#refiner-intensity-settings");
+  const container = $("#refiner-intensity-sliders");
+  const options = selectedRefinerOptions();
+  box.hidden = !options.length;
+  container.replaceChildren();
+  for (const option of options) {
+    const row = document.createElement("label");
+    row.className = "refiner-intensity-row";
+    const caption = document.createElement("span");
+    caption.textContent = option.textContent.trim();
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = "50";
+    slider.max = "200";
+    slider.step = "5";
+    slider.value = String(refinerIntensityValues.get(option.value) ?? 100);
+    slider.setAttribute("aria-label", `${caption.textContent} intensity`);
+    const value = document.createElement("output");
+    value.textContent = `${slider.value}%`;
+    slider.addEventListener("input", () => {
+      refinerIntensityValues.set(option.value, Number(slider.value));
+      value.textContent = `${slider.value}%`;
+      invalidateReview();
+    });
+    row.append(caption, slider, value);
+    container.append(row);
+  }
 }
 
 function chapterRefinements(tracks) {
@@ -1733,6 +1777,7 @@ function previewManifest(model = selectedModel()) {
       batches: selectedBatches,
       refinements: chapterRefinements(selectedBatches.flatMap(batch => batch.tracks)),
       ...(selectedMoodLab() ? {refinement_lab: selectedMoodLab()} : {}),
+      refinement_intensities: selectedRefinerIntensities(),
     },
     visual: coverMode ? {
       bucket: "mushroom-house-visual-assets",
@@ -2110,9 +2155,11 @@ window.addEventListener("message", event => {
 // Apply one selected Mood Lab rule to the current composition.
 const jazzPreset = $("#jazz-refiner-preset");
 jazzPreset.addEventListener("change", () => {
+  updateRefinerIntensitySettings();
   invalidateReview();
   updateSequentialSummary();
 });
+updateRefinerIntensitySettings();
 
 
 

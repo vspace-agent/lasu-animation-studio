@@ -551,3 +551,17 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
 #visual-project[hidden], #visual-source-mode[hidden] {
   display: none !important;
 }
+
+.refiner-intensity-settings { margin-top: .65rem; }
+.refiner-intensity-settings[hidden] { display: none !important; }
+.refiner-intensity-settings > summary { cursor: pointer; font-size: .85rem; }
+.refiner-intensity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 1fr) 3.5rem;
+  align-items: center;
+  gap: .5rem;
+  margin-top: .6rem;
+  font-size: .8rem;
+}
+.refiner-intensity-row input[type="range"] { width: 100%; min-width: 0; }
+.refiner-intensity-row output { text-align: right; font-variant-numeric: tabular-nums; }

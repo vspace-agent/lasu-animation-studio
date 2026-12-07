@@ -18,7 +18,19 @@ class ShortAudioSelection {
     this.onSelectionChange = null;
     this.refineRequest = null;
     this.editor = new WaveformEditor(() => this.invalidateRefinement());
-    this.preset.addEventListener("change", () => this.invalidateRefinement());
+    this.intensity = document.getElementById("short-intensity");
+    this.intensitySettings = document.getElementById("short-intensity-settings");
+    this.intensityValues = new Map();
+    this.preset.addEventListener("change", () => {
+      this.updateIntensity();
+      this.invalidateRefinement();
+    });
+    this.intensity.addEventListener("input", () => {
+      this.intensityValues.set(this.preset.value, Number(this.intensity.value));
+      this.updateIntensity();
+      this.invalidateRefinement();
+    });
+    this.updateIntensity();
     this.refineButton.addEventListener("click", () => this.refine());
     this.refinedPlayer.addEventListener("play", () => this.editor.stop());
     document.getElementById("trim-play").addEventListener("click",
@@ -26,7 +38,17 @@ class ShortAudioSelection {
     this.button.addEventListener("click", () => this.paste());
   }
 
+  updateIntensity() {
+    this.intensitySettings.hidden = !this.preset.value;
+    this.intensity.value = String(this.intensityValues.get(this.preset.value) ?? 100);
+    document.getElementById("short-intensity-name").textContent =
+      this.preset.selectedOptions[0]?.textContent.trim() || "Refiner";
+    document.getElementById("short-intensity-value").textContent =
+      `${this.intensity.value}%`;
+  }
+
   invalidateRefinement() {
+    this.updateIntensity();
     this.refineRequest?.abort();
     this.refineRequest = null;
     this.refinedPlayer.pause();
@@ -67,7 +89,7 @@ class ShortAudioSelection {
         throw new Error("Unsupported recording source.");
       const path = `github/${repository}/${relative.join("/")}`;
       const query = new URLSearchParams({
-        path, preset, start: selection.start, end: selection.end
+        path, preset, start: selection.start, end: selection.end, intensity: selection.intensity
       });
       const response = await fetch(`${API}/audio/short/refinement?${query}`, {
         headers: headers(), signal: request.signal, cache: "no-store"
@@ -137,7 +159,7 @@ class ShortAudioSelection {
   get selection() {
     const trim = this.editor.selection;
     return this.active && this.recording && trim
-      ? {recording_id: this.recording.id, start: trim.start, end: trim.end, refinement: this.preset.value || null}
+      ? {recording_id: this.recording.id, start: trim.start, end: trim.end, refinement: this.preset.value || null, ...(this.preset.value ? {intensity: Number(this.intensity.value)} : {})}
       : null;
   }
 

@@ -8,10 +8,10 @@
   <title>Lasu 🦩 · Publishing Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
-  <link rel="stylesheet" href="./publish.css?v=simple-publication-v1">
+  <link rel="stylesheet" href="./publish.css?v=73e6856ec746416c">
   <script src="./short-waveform.js?v=ef05b1e840e85e96" defer></script>
-  <script src="./short-audio.js?v=0bf8c2e44d60af46" defer></script>
-  <script src="./publish.js?v=d36773bfe061e806" defer></script>
+  <script src="./short-audio.js?v=818ac5b5cdaf7fb7" defer></script>
+  <script src="./publish.js?v=74bf1e977ab061f9" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -98,7 +98,19 @@
         <option value="lab03_07_haunted_transmission">Haunted Transmission</option>
         <option value="lab03_08_orbiting_starlight">Orbiting Starlight</option>
         </optgroup>
-      </select>
+              <optgroup label="Music Refiner Lab">
+        <option value="shuffle_lab04">Music Refiner Lab · Shuffle</option>
+        <option value="lab04_harmonic_warmth">Harmonic Warmth</option>
+        <option value="lab04_spatial_atmosphere">Spatial Atmosphere</option>
+        <option value="lab04_dynamic_expression">Dynamic Expression</option>
+        <option value="lab04_groove_refiner">Groove Refiner</option>
+        <option value="lab04_texture_refiner">Texture Refiner</option>
+        </optgroup>
+</select>
+        <details id="refiner-intensity-settings" class="refiner-intensity-settings" hidden>
+          <summary>Intensity Settings</summary>
+          <div id="refiner-intensity-sliders"></div>
+        </details>
       </section>
       </div>
 
@@ -154,7 +166,22 @@
         <option value="lab03_07_haunted_transmission">Haunted Transmission</option>
         <option value="lab03_08_orbiting_starlight">Orbiting Starlight</option>
         </optgroup>
-      </select>
+              <optgroup label="Music Refiner Lab">
+        <option value="lab04_harmonic_warmth">Harmonic Warmth</option>
+        <option value="lab04_spatial_atmosphere">Spatial Atmosphere</option>
+        <option value="lab04_dynamic_expression">Dynamic Expression</option>
+        <option value="lab04_groove_refiner">Groove Refiner</option>
+        <option value="lab04_texture_refiner">Texture Refiner</option>
+        </optgroup>
+</select>
+          <details id="short-intensity-settings" class="refiner-intensity-settings" hidden>
+            <summary>Intensity Settings</summary>
+            <label class="refiner-intensity-row">
+              <span id="short-intensity-name">Refiner</span>
+              <input id="short-intensity" type="range" min="50" max="200" step="5" value="100" aria-label="Refiner intensity">
+              <output id="short-intensity-value">100%</output>
+            </label>
+          </details>
           <button id="short-refine-preview" type="button" disabled>Prepare refined preview</button>
           <p id="short-refine-status" role="status" aria-live="polite"></p>
           <audio id="short-refined-player" controls preload="none" hidden></audio>
