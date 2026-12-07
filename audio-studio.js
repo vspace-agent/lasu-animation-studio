@@ -269,6 +269,16 @@
     polling = setInterval(refresh, 3000);
   }
 
+  const includeSftLm = document.getElementById("music-include-sft-lm");
+  const pipelineSummary = document.getElementById("music-pipeline-summary");
+  function updatePipelineSummary() {
+    pipelineSummary.textContent = includeSftLm.checked
+      ? "Three sequential turns · 7 expected recordings per composition"
+      : "Two sequential turns · 6 expected recordings per composition";
+  }
+  includeSftLm.addEventListener("change", updatePipelineSummary);
+  updatePipelineSummary();
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!authorized || submitting || activeJob) return;
@@ -301,7 +311,8 @@
             batch_theme: batchTheme,
             route: "mixed",
             duration_seconds: Number(duration.value),
-            variations: 3,
+            include_sft_lm: includeSftLm.checked,
+            variations: includeSftLm.checked ? 3 : 2,
           }),
         }
       );
