@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#e8e6df">
   <title>Lasu 🦩 · Audio Studio</title>
   <link rel="stylesheet" href="./audio-studio.css">
-<script src="./audio-studio.js?v=4e0370930657a32a" defer></script>
+<script src="./audio-studio.js?v=da273fa49ca4ba74" defer></script>
 </head>
 <body>
   <main class="studio">
@@ -61,13 +61,11 @@
 </div>
           
 
-          <label>Generation pipeline</label>
-          <p class="music-batch-help">A — Turbo · 3 recordings per composition</p>
-          <label for="music-include-sft-lm" style="display:flex;align-items:center;gap:8px">
-            <input id="music-include-sft-lm" type="checkbox" style="width:auto;flex:none;margin:0">
-            B — SFT + LM · 1 recording per composition (optional)
-          </label>
-          <p class="music-batch-help">C — Turbo · 3 recordings per composition</p>
+          <label for="music-pipeline-choice">Generation pipeline</label>
+          <select id="music-pipeline-choice">
+            <option value="turbo" selected>A + C — Turbo (default)</option>
+            <option value="sft_lm">B — SFT + LM only</option>
+          </select>
           <p id="music-pipeline-summary" class="music-batch-help" aria-live="polite">
             Two sequential turns · 6 expected recordings per composition
           </p>

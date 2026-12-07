@@ -269,14 +269,14 @@
     polling = setInterval(refresh, 3000);
   }
 
-  const includeSftLm = document.getElementById("music-include-sft-lm");
+  const pipelineChoice = document.getElementById("music-pipeline-choice");
   const pipelineSummary = document.getElementById("music-pipeline-summary");
   function updatePipelineSummary() {
-    pipelineSummary.textContent = includeSftLm.checked
-      ? "Three sequential turns · 7 expected recordings per composition"
+    pipelineSummary.textContent = pipelineChoice.value === "sft_lm"
+      ? "One turn · 1 expected recording per composition"
       : "Two sequential turns · 6 expected recordings per composition";
   }
-  includeSftLm.addEventListener("change", updatePipelineSummary);
+  pipelineChoice.addEventListener("change", updatePipelineSummary);
   updatePipelineSummary();
 
   form.addEventListener("submit", async (event) => {
@@ -311,8 +311,8 @@
             batch_theme: batchTheme,
             route: "mixed",
             duration_seconds: Number(duration.value),
-            include_sft_lm: includeSftLm.checked,
-            variations: includeSftLm.checked ? 3 : 2,
+            include_sft_lm: pipelineChoice.value === "sft_lm",
+            variations: pipelineChoice.value === "sft_lm" ? 1 : 2,
           }),
         }
       );
