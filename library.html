@@ -7,7 +7,7 @@
   <title>Lasu 🦩 · Visual Library</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css">
-<link rel="stylesheet" href="./gallery.css">
+<link rel="stylesheet" href="./gallery.css?v=84e1261c88331efb">
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
@@ -16,7 +16,7 @@
     <h1>Lasu <span aria-hidden="true">🦩</span></h1>
     <p>Visual Library</p>
   </header>
-  <main class="workspace">
+  <main class="workspace gallery-workspace">
     <nav class="steps" aria-label="Studio navigation">
       <a href="./index.html#animate">← Animation Studio</a>
       <a href="./library.html" aria-current="page">🖼️ Library</a>
@@ -31,9 +31,18 @@
         <label>Category
           <select id="gallery-category"></select>
         </label>
-        <label>Project
-          <select id="gallery-project"></select>
-        </label>
+        <div class="gallery-project-field">
+          <label for="gallery-project-search">Project</label>
+          <div id="gallery-project-picker" class="theme-picker">
+            <input id="gallery-project-search" class="theme-search" type="search"
+              placeholder="All projects — search…" autocomplete="off" disabled
+              role="combobox" aria-autocomplete="list" aria-expanded="false"
+              aria-controls="gallery-project-results">
+            <div id="gallery-project-results" class="theme-results" role="listbox"
+              aria-label="Available projects" hidden></div>
+          </div>
+          <select id="gallery-project" hidden aria-label="Selected project"></select>
+        </div>
       </div>
       <p id="gallery-status" role="status" aria-live="polite">Loading gallery…</p>
       <div id="gallery-grid" class="public-gallery-grid"></div>
@@ -41,7 +50,7 @@
     </section>
 </main>
   <footer>Made in Mushroom House 🍄 Studio</footer>
-<script src="./gallery.js"></script>
+<script src="./gallery.js?v=59131c15e51e1b3c"></script>
 
 </body>
 </html>
