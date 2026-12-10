@@ -69,8 +69,75 @@ function newRecoveryID() {
     byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function shortPublicationReady() {
+  const title = $("#short-video-title").value.trim();
+  const youtube = $("#short-destination-youtube").checked;
+  const instagram = $("#short-destination-instagram").checked;
+  return Boolean(shortCompositionDraft?.timeline &&
+    approvedShortSoundtrack?.blob && title.length >= 1 && title.length <= 100 &&
+    youtubeChannel.value === DEFAULT_CHANNEL && youtubePlaylist.value &&
+    (youtube || instagram) &&
+    (!instagram || ($("#short-instagram-account").value &&
+      approvedShortSoundtrack.duration >= 3 && approvedShortSoundtrack.duration < 60)));
+}
+
+async function submitShortProduction() {
+  if (!publicationReady()) return;
+  submissionInProgress = true;
+  reviewButton.disabled = true;
+  try {
+    const preferences = {
+      youtube: $("#short-destination-youtube").checked,
+      instagram: $("#short-destination-instagram").checked,
+      account: $("#short-instagram-account").value,
+      caption: $("#short-video-caption").value
+    };
+    const manifest = {
+      timeline: structuredClone(shortCompositionDraft.timeline),
+      publication: {
+        title: $("#short-video-title").value.trim(),
+        description: preferences.caption,
+        playlist_id: youtubePlaylist.value,
+        visibility: "public"
+      }
+    };
+    const form = new FormData();
+    form.append("manifest", JSON.stringify(manifest));
+    form.append("soundtrack", approvedShortSoundtrack.blob, "soundtrack.wav");
+    taskPanel.hidden = false;
+    taskPanel.open = true;
+    updateTaskReport("Preparing Short", "Saving the approved square timeline and exact soundtrack.");
+    const response = await fetch(`${API}/publishing/short-productions`, {
+      method: "POST", headers: headers(), body: form
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Short submission failed.");
+    if (!/^[0-9a-f]{32}$/.test(result.submission_id)) {
+      throw new Error("Invalid production identity returned.");
+    }
+    const id = result.submission_id;
+    localStorage.setItem(`lasu-short-preferences-${id}`, JSON.stringify(preferences));
+    activeProductionID = id;
+    localStorage.setItem("lasu-active-automation", id);
+    clearTimeout(automationTimer);
+    const render = await fetch(`${API}/publishing/productions/${id}/render`, {
+      method: "POST", headers: headers()
+    });
+    if (!render.ok) {
+      throw new Error(`Render dispatch unconfirmed. Saved production: ${id}`);
+    }
+    await monitorProduction();
+  } catch (error) {
+    setStatus(error.message);
+  } finally {
+    submissionInProgress = false;
+    reviewButton.disabled = !publicationReady();
+  }
+}
+
 function publicationReady() {
-  return recoveryReady && !shortMode() && !submissionInProgress && audioSelectionReady();
+  return recoveryReady && !submissionInProgress &&
+    (shortMode() ? shortPublicationReady() : audioSelectionReady());
 }
 
 async function acknowledgeProduction(id) {
@@ -370,6 +437,7 @@ function groupVisualUnits(source, target) {
 
 let visualCompositionDraft = null;
 let shortCompositionDraft = null;
+let approvedShortSoundtrack = null;
 let composerSoundtrack = null;
 let compositionBusy = false;
 let compositionEditVersion = 0;
@@ -507,6 +575,10 @@ function invalidateVisualComposition() {
   compositionSelect.value = "";
   visualCompositionDraft = null;
   shortCompositionDraft = null;
+  approvedShortSoundtrack = null;
+  if (shortMode()) reviewButton.disabled = true;
+  $("#short-composition-summary").textContent =
+    "Return a timeline from Composer to prepare your Short.";
   composerSoundtrack = null;
   invalidateReview();
   composerStage.hidden = true;
@@ -1865,6 +1937,10 @@ function sendComposerSelection() {
 
 shortAudio.onSelectionChange = () => {
   shortCompositionDraft = null;
+  approvedShortSoundtrack = null;
+  if (shortMode()) reviewButton.disabled = true;
+  $("#short-composition-summary").textContent =
+    "Return a timeline from Composer to prepare your Short.";
   composerSoundtrack = null;
   if (composerSelection?.mode === "short") {
     if (composerWindow && !composerWindow.closed) composerWindow.close();
@@ -1880,6 +1956,18 @@ $("#short-destination-instagram").addEventListener("change", () => {
   $("#short-instagram-account-label").hidden = !selected;
   $("#short-instagram-account").disabled = !selected;
 });
+
+for (const id of [
+  "short-video-title", "short-video-caption", "short-destination-youtube",
+  "short-destination-instagram", "short-instagram-account",
+  "youtube-channel", "youtube-playlist"
+]) {
+  for (const event of ["input", "change"]) {
+    document.getElementById(id).addEventListener(event, () => {
+      if (shortMode()) reviewButton.disabled = !publicationReady();
+    });
+  }
+}
 
 function syncShortMode() {
   const enabled = shortMode();
@@ -1897,10 +1985,16 @@ function syncShortMode() {
   $("#jazz-refiner").hidden = enabled;
   shortAudio.setActive(enabled);
   $("#short-publication-options").hidden = !enabled;
+  reviewButton.textContent = enabled ? "Render Short" : "Publish";
+  for (const id of ["video-title", "video-description"]) {
+    document.getElementById(id).closest("label").hidden = enabled;
+  }
+  $("#description-note").hidden = enabled;
+  $("#regenerate-description").hidden = enabled;
   if (enabled) {
     invalidateReview();
-    reviewButton.disabled = true;
-    setStatus("Short publication is in development.");
+    reviewButton.disabled = !publicationReady();
+    setStatus("Prepare your square Short, then render before approving publication.");
   }
 }
 
@@ -1929,7 +2023,10 @@ projectSelect.addEventListener("change", async () => {
 });
 
 reviewButton.addEventListener("click", async () => {
-  if (shortMode()) return;
+  if (shortMode()) {
+    await submitShortProduction();
+    return;
+  }
   if (!publicationReady()) return;
   submissionInProgress = true;
   reviewButton.disabled = true;
@@ -2054,7 +2151,10 @@ composerButton.addEventListener("click", async () => {
     composerStatus.textContent = "Paste and trim a recording before opening Composer.";
     return;
   }
-  const initialTimeline = visualCompositionDraft ? structuredClone(visualCompositionDraft) : null;
+  const previousTimeline = composerSelection.mode === "short"
+    ? (shortCompositionDraft?.timeline || visualCompositionDraft)
+    : visualCompositionDraft;
+  const initialTimeline = previousTimeline ? structuredClone(previousTimeline) : null;
   composerSelection.initialTimeline = initialTimeline;
   composerWindow = window.open("./compose/", "_blank");
 
@@ -2133,6 +2233,8 @@ window.addEventListener("message", event => {
     }
 
     if (composerSelection.mode === "short") {
+      if (!composerSoundtrack?.blob) return;
+      approvedShortSoundtrack = composerSoundtrack;
       shortCompositionDraft = {
         timeline: structuredClone(draft),
         soundtrack: structuredClone(composerSelection.soundtrack_selection),
@@ -2140,6 +2242,11 @@ window.addEventListener("message", event => {
       };
       composerStatus.textContent =
         `Short timeline received (${draft.clips.length} clips). Saved locally for this session.`;
+      const overlayCount = draft.clips.filter(clip => clip.text_overlay).length;
+      const duration = draft.clips.reduce((sum, clip) => sum + clip.duration_seconds, 0);
+      $("#short-composition-summary").textContent =
+        `1:1 · ${duration.toFixed(2)} s · ${draft.clips.length} visual units · ${overlayCount} text overlays.`;
+      reviewButton.disabled = !publicationReady();
       return;
     }
 
@@ -2368,6 +2475,15 @@ async function showDestinationStage(data, id) {
     $("#destination-instagram").checked = false;
     $("#instagram-caption").value = "";
     $("#retain-rendered-video").checked = false;
+    const saved = localStorage.getItem(`lasu-short-preferences-${id}`);
+    if (saved) {
+      const preferences = JSON.parse(saved);
+      $("#destination-youtube").checked = preferences.youtube;
+      $("#destination-instagram").checked =
+        preferences.instagram && data.instagram_duration_eligible;
+      $("#instagram-account").value = preferences.account;
+      $("#instagram-caption").value = preferences.caption;
+    }
   }
 
   $("#rendered-duration").textContent =

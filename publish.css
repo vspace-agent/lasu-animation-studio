@@ -565,3 +565,17 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
 }
 .refiner-intensity-row input[type="range"] { width: 100%; min-width: 0; }
 .refiner-intensity-row output { text-align: right; font-variant-numeric: tabular-nums; }
+
+#short-publication-options:not([hidden]) {
+  display: grid;
+  gap: .75rem;
+}
+#short-publication-options > label:has(input[type="text"]),
+#short-publication-options > label:has(textarea) {
+  display: grid;
+  gap: .35rem;
+}
+#short-video-title, #short-video-caption {
+  width: 100%;
+  box-sizing: border-box;
+}

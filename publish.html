@@ -8,10 +8,10 @@
   <title>Lasu 🦩 · Publishing Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
-  <link rel="stylesheet" href="./publish.css?v=73e6856ec746416c">
+  <link rel="stylesheet" href="./publish.css?v=726f2e67f9ba4237">
   <script src="./short-waveform.js?v=ef05b1e840e85e96" defer></script>
   <script src="./short-audio.js?v=818ac5b5cdaf7fb7" defer></script>
-  <script src="./publish.js?v=74bf1e977ab061f9" defer></script>
+  <script src="./publish.js?v=c17afe4ee45a7733" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -186,7 +186,7 @@
           <p id="short-refine-status" role="status" aria-live="polite"></p>
           <audio id="short-refined-player" controls preload="none" hidden></audio>
         </section>
-        <p class="short-stage-note">Short audio preparation only. Portrait rendering and publication are not connected yet.</p>
+        <p class="short-stage-note">Prepare your soundtrack and square 1:1 composition.</p>
       </div>
 
       <div id="audio-tracks" class="publish-items" aria-live="polite"></div>
@@ -263,7 +263,16 @@
 
     <section class="panel compact-publication" aria-label="Publication">
       <div id="short-publication-options" hidden>
-        <p>Short publication · In development</p>
+        <h3>Short publication · 1:1</h3>
+        <label>Video title
+          <input id="short-video-title" type="text" maxlength="100"
+            autocomplete="off" placeholder="Enter your Short title">
+        </label>
+        <label>Caption
+          <textarea id="short-video-caption" rows="5" maxlength="2200"
+            placeholder="Write your caption and hashtags"></textarea>
+        </label>
+        <p id="short-composition-summary" role="status">Return a timeline from Composer to prepare your Short.</p>
         <label><input type="checkbox" id="short-destination-youtube" checked> YouTube</label>
         <label><input type="checkbox" id="short-destination-instagram"> Instagram Reel</label>
         <label id="short-instagram-account-label" hidden>Instagram account
@@ -274,7 +283,7 @@
             <option value="orsi_9090">@orsi_9090</option>
           </select>
         </label>
-        <p>Planned for videos under 60 seconds. Publication is not available yet.</p>
+        <p>Render first, then approve publication. Instagram requires a video from 3 to under 60 seconds.</p>
       </div>
       <button id="review-manifest" type="button" disabled>Publish</button>
 <div id="destination-panel" hidden>
