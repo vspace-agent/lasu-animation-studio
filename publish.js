@@ -73,12 +73,55 @@ function shortPublicationReady() {
   const title = $("#short-video-title").value.trim();
   const youtube = $("#short-destination-youtube").checked;
   const instagram = $("#short-destination-instagram").checked;
-  return Boolean(shortCompositionDraft?.timeline &&
-    approvedShortSoundtrack?.blob && title.length >= 1 && title.length <= 100 &&
+  const selection = shortAudio.selection;
+  const audioReady = selection && !shortAudio.button.disabled &&
+    (!selection.refinement || shortAudio.refinedBlob);
+  return Boolean(audioReady && orderedVisualUnits().length &&
+    title.length >= 1 && title.length <= 100 &&
     youtubeChannel.value === DEFAULT_CHANNEL && youtubePlaylist.value &&
     (youtube || instagram) &&
-    (!instagram || ($("#short-instagram-account").value &&
-      approvedShortSoundtrack.duration >= 3 && approvedShortSoundtrack.duration < 60)));
+    (!instagram || $("#short-instagram-account").value));
+}
+
+function refreshDirectShort() {
+  if (!shortMode()) return;
+  const count = orderedVisualUnits().length;
+  const status = $("#short-card-validation");
+  try {
+    const cards = ShortDirect.parseCards($("#short-text-cards").value, count);
+    status.textContent = `${cards.size} text card(s) · ${count} playback unit(s).`;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+  reviewButton.disabled = !publicationReady();
+}
+
+async function prepareDirectShort() {
+  const selection = currentComposeSelection();
+  const text = $("#short-text-cards").value;
+  const version = compositionEditVersion;
+  const soundtrack = await shortAudio.composerSoundtrack();
+  const timeline = await ShortDirect.buildTimeline(selection, soundtrack, text, async path => {
+    const asset = visualAssets.find(item => item.path === path && item.kind === "gif");
+    if (!asset) throw new Error("Selected GIF is unavailable.");
+    const response = await fetch(`${API}/assets/file?${visualAssetParams(asset, selection.project)}`,
+      {headers: headers()});
+    if (!response.ok) throw new Error(`GIF duration lookup failed: HTTP ${response.status}`);
+    return response.arrayBuffer();
+  });
+  if (!shortMode() || version !== compositionEditVersion ||
+      JSON.stringify(selection) !== JSON.stringify(currentComposeSelection()) ||
+      text !== $("#short-text-cards").value ||
+      JSON.stringify(soundtrack.selection) !== JSON.stringify(shortAudio.selection))
+    throw new Error("Selection changed during preparation. Render again.");
+  if ($("#short-destination-instagram").checked &&
+      (soundtrack.duration < 3 || soundtrack.duration >= 60))
+    throw new Error("Instagram requires a soundtrack from 3 to under 60 seconds.");
+  approvedShortSoundtrack = soundtrack;
+  shortCompositionDraft = {timeline, soundtrack: soundtrack.selection, canvas: "1:1"};
+  const overlays = timeline.clips.filter(clip => clip.text_overlay).length;
+  $("#short-composition-summary").textContent =
+    `1:1 · ${soundtrack.duration.toFixed(2)} s · ${timeline.clips.length} playback units · ${overlays} text cards.`;
 }
 
 async function submitShortProduction() {
@@ -86,6 +129,8 @@ async function submitShortProduction() {
   submissionInProgress = true;
   reviewButton.disabled = true;
   try {
+    setStatus("Calculating automatic Short timeline…");
+    await prepareDirectShort();
     const preferences = {
       youtube: $("#short-destination-youtube").checked,
       instagram: $("#short-destination-instagram").checked,
@@ -578,7 +623,7 @@ function invalidateVisualComposition() {
   approvedShortSoundtrack = null;
   if (shortMode()) reviewButton.disabled = true;
   $("#short-composition-summary").textContent =
-    "Return a timeline from Composer to prepare your Short.";
+    "Select audio and GIFs, paste text cards, then render directly.";
   composerSoundtrack = null;
   invalidateReview();
   composerStage.hidden = true;
@@ -1188,6 +1233,10 @@ function renderGifOrder() {
     number.className = "publish-order-number";
     number.textContent = grouped ? "G" : String(gifIdentityNumber(path));
     number.title = grouped ? "GIF group" : "Stable GIF identity";
+    if (shortMode()) {
+      number.textContent = String(index + 1);
+      number.title = "Playback position for numbered text cards";
+    }
     const name = document.createElement("span");
     name.className = "publish-order-label";
     if (grouped) item.classList.add("publish-group-unit");
@@ -1321,6 +1370,7 @@ function updateGifSelection() {
   renderGifOrder();
   $("#save-gif-selection").disabled = compositionBusy || selectedGifPaths.length === 0;
   composerButton.disabled = selectedGifPaths.length === 0;
+  refreshDirectShort();
 }
 
 async function loadVisuals() {
@@ -1935,20 +1985,28 @@ function sendComposerSelection() {
   }, location.origin);
 }
 
+$("#short-text-cards").addEventListener("input", () => {
+  shortCompositionDraft = null;
+  approvedShortSoundtrack = null;
+  refreshDirectShort();
+});
+
+shortAudio.onReadyChange = refreshDirectShort;
 shortAudio.onSelectionChange = () => {
   shortCompositionDraft = null;
   approvedShortSoundtrack = null;
   if (shortMode()) reviewButton.disabled = true;
   $("#short-composition-summary").textContent =
-    "Return a timeline from Composer to prepare your Short.";
+    "Select audio and GIFs, paste text cards, then render directly.";
   composerSoundtrack = null;
   if (composerSelection?.mode === "short") {
     if (composerWindow && !composerWindow.closed) composerWindow.close();
     composerWindow = null;
     composerSelection = null;
     composerStage.hidden = true;
-    composerStatus.textContent = "Audio changed; reopen Composer to fit the new soundtrack.";
+    composerStatus.textContent = "Audio changed; automatic timing will be recalculated.";
   }
+  refreshDirectShort();
 };
 
 $("#short-destination-instagram").addEventListener("change", () => {
@@ -1985,6 +2043,9 @@ function syncShortMode() {
   $("#jazz-refiner").hidden = enabled;
   shortAudio.setActive(enabled);
   $("#short-publication-options").hidden = !enabled;
+  $("#short-direct-panel").hidden = !enabled;
+  renderGifOrder();
+  refreshDirectShort();
   reviewButton.textContent = enabled ? "Render Short" : "Publish";
   for (const id of ["video-title", "video-description"]) {
     document.getElementById(id).closest("label").hidden = enabled;

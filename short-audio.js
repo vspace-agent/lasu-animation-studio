@@ -104,6 +104,7 @@ class ShortAudioSelection {
       if (!blob.size || !blob.type.startsWith("audio/"))
         throw new Error("Invalid refined audio response.");
       this.refinedBlob = blob;
+      this.onReadyChange?.();
       this.refinedURL = URL.createObjectURL(blob);
       this.refinedPlayer.src = this.refinedURL;
       this.refinedPlayer.hidden = false;
@@ -123,7 +124,7 @@ class ShortAudioSelection {
   async composerSoundtrack() {
     const selection = this.selection;
     if (!selection || this.button.disabled)
-      throw new Error("Paste and trim a recording before opening Composer.");
+      throw new Error("Paste and trim a recording before preparing your Short.");
     if (selection.end - selection.start > 90)
       throw new Error("Select no more than 90 seconds of source audio.");
 
@@ -134,7 +135,7 @@ class ShortAudioSelection {
     if (selection.refinement) {
       blob = this.refinedBlob;
       if (!blob)
-        throw new Error("Prepare the selected Mood Lab preview before opening Composer.");
+        throw new Error("Prepare the selected Mood Lab preview before preparing your Short.");
       const context = new AudioContext();
       try {
         const decoded = await context.decodeAudioData(await blob.arrayBuffer());
@@ -143,7 +144,7 @@ class ShortAudioSelection {
         await context.close();
       }
       if (blob !== this.refinedBlob)
-        throw new Error("Refinement changed; reopen Composer.");
+        throw new Error("Refinement changed; prepare your Short again.");
     } else {
       ({blob, duration} = this.editor.exportSelectionWav(64000000));
     }
@@ -151,7 +152,7 @@ class ShortAudioSelection {
     if (!Number.isFinite(duration) || duration <= 0 || duration > 90)
       throw new Error("The final soundtrack must not exceed 90 seconds. Shorten the selection.");
     if (JSON.stringify(selection) !== JSON.stringify(this.selection))
-      throw new Error("Audio selection changed; reopen Composer.");
+      throw new Error("Audio selection changed; prepare your Short again.");
 
     return {blob, duration, selection, title: this.recording.title || "Short soundtrack"};
   }

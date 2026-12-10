@@ -8,10 +8,11 @@
   <title>Lasu 🦩 · Publishing Studio</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css?v=0bbbae1">
-  <link rel="stylesheet" href="./publish.css?v=726f2e67f9ba4237">
+  <link rel="stylesheet" href="./publish.css?v=a434dea47208ef4f">
   <script src="./short-waveform.js?v=ef05b1e840e85e96" defer></script>
-  <script src="./short-audio.js?v=818ac5b5cdaf7fb7" defer></script>
-  <script src="./publish.js?v=c17afe4ee45a7733" defer></script>
+  <script src="./short-audio.js?v=b1136b27bfa7b1ae" defer></script>
+  <script src="./short-direct.js?v=b8dcbc09b815a54a" defer></script>
+  <script src="./publish.js?v=235bf5e9aae181df" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -233,6 +234,13 @@
       <h3 id="visual-order-count" class="visual-accessible-label">0 GIF(s) selected · playback order</h3>
       
       <ol id="visual-order" class="publish-order-list" aria-live="polite"></ol>
+        <section id="short-direct-panel" class="short-direct-panel" hidden>
+          <label for="short-text-cards"><strong>Text cards · playback order</strong></label>
+          <p>Paste all cards at once. Number each heading by its playback position, followed by its subtitle. Skip numbers for GIFs without text. Groups count as one playback unit.</p>
+          <textarea id="short-text-cards" rows="10" maxlength="32000" spellcheck="true" placeholder="1. Morning maintenance&#10;Stretch a little.&#10;&#10;2. Resource acquisition&#10;Buy butter and chocolate."></textarea>
+          <p id="short-card-validation" role="status" aria-live="polite"></p>
+          <p>Timing and cinematic motion are calculated automatically when you render. Composer is optional.</p>
+        </section>
       <details class="publish-available-gallery" open>
         <summary>Add GIFs to composition</summary>
         <div id="visual-assets" class="publish-items" aria-live="polite"></div>
@@ -272,7 +280,7 @@
           <textarea id="short-video-caption" rows="5" maxlength="2200"
             placeholder="Write your caption and hashtags"></textarea>
         </label>
-        <p id="short-composition-summary" role="status">Return a timeline from Composer to prepare your Short.</p>
+        <p id="short-composition-summary" role="status">Select audio and GIFs, paste text cards, then render directly.</p>
         <label><input type="checkbox" id="short-destination-youtube" checked> YouTube</label>
         <label><input type="checkbox" id="short-destination-instagram"> Instagram Reel</label>
         <label id="short-instagram-account-label" hidden>Instagram account

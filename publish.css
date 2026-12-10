@@ -579,3 +579,22 @@ label[for="theme-search"][hidden], #audio-tracks[hidden],
   width: 100%;
   box-sizing: border-box;
 }
+
+.short-direct-panel:not([hidden]) {
+  display: grid;
+  gap: 0.65rem;
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+}
+.short-direct-panel textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 12rem;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.5;
+  padding: 0.8rem;
+}
+.short-direct-panel p { margin: 0; }
