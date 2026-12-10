@@ -488,6 +488,36 @@ let compositionBusy = false;
 let compositionEditVersion = 0;
 const compositionSelect = $("#saved-visual-composition");
 
+function shortDraftSnapshot() {
+  const audio = shortAudio.selection;
+  if (!audio || shortAudio.button.disabled) {
+    throw new Error("Select a recording and trim before saving a Short composition.");
+  }
+  if (audio.end - audio.start < 0.1 || audio.end - audio.start > 90) {
+    throw new Error("Select between 0.1 and 90 seconds of audio.");
+  }
+  const units = orderedVisualUnits();
+  const cards = ShortDirect.parseCards($("#short-text-cards").value, units.length);
+  return {
+    ...visualDraftSnapshot(),
+    schema_version: 2,
+    timeline: null,
+    short: {
+      soundtrack_selection: structuredClone(audio),
+      text_cards: [...cards.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([index, card]) => ({playback_index: index, ...card}))
+    }
+  };
+}
+
+function restoreTextCards(cards) {
+  return cards.map(card =>
+    `${card.playback_index}. ${card.heading}` +
+    (card.subtitle ? "\n" + card.subtitle : "")
+  ).join("\n\n");
+}
+
 function visualDraftSnapshot(visual = null) {
   const paths = visual ? visual.gif_paths : selectedGifPaths;
   const timeline = visual ? visual.timeline : visualCompositionDraft;
@@ -572,6 +602,26 @@ compositionSelect.addEventListener("change", async () => {
         draft.gif_paths.some(path => !available.has(path))) {
       throw new Error("Saved composition contains unavailable GIFs; current selection retained.");
     }
+    if (![1, 2].includes(draft.schema_version)) {
+      throw new Error("Unsupported saved composition version.");
+    }
+    if (draft.schema_version === 2) {
+      if (!draft.short?.soundtrack_selection || !Array.isArray(draft.short.text_cards)) {
+        throw new Error("Invalid saved Short composition.");
+      }
+      if (!shortMode()) {
+        $("#publishing-preset").value = "short";
+        syncShortMode();
+      }
+      feedback.textContent = "Restoring saved recording and trim…";
+      await shortAudio.restoreSelection(draft.short.soundtrack_selection);
+      if (version !== visualLoadVersion || project !== projectSelect.value) return;
+      if (editVersion !== compositionEditVersion || !shortMode()) {
+        throw new Error("Selection changed while restoring; choose the composition again.");
+      }
+      $("#short-text-cards").value = restoreTextCards(draft.short.text_cards);
+    }
+
     gifIdentityNumbers.clear();
     for (const [path, number] of Object.entries(draft.gif_identities)) {
       gifIdentityNumbers.set(path, number);
@@ -584,7 +634,15 @@ compositionSelect.addEventListener("change", async () => {
     composerStatus.textContent = draft.timeline
       ? "Saved timeline restored; open Composer to refine."
       : "Saved playback order restored.";
-    feedback.textContent = "Composition loaded.";
+    if (draft.schema_version === 2) {
+      refreshDirectShort();
+      composerStatus.textContent = "Saved Short playback order, audio trim and text cards restored.";
+      feedback.textContent = draft.short.soundtrack_selection.refinement
+        ? "Short composition loaded. Prepare a new refinement preview before rendering."
+        : "Short composition loaded.";
+    } else {
+      feedback.textContent = "Composition loaded.";
+    }
   } catch (error) {
     if (version === visualLoadVersion) {
       compositionSelect.value = "";
@@ -1941,7 +1999,13 @@ $("#save-gif-selection").addEventListener("click", async () => {
   if (compositionBusy || !selectedGifPaths.length || !projectSelect.value) return;
   const button = $("#save-gif-selection");
   const feedback = $("#gif-save-status");
-  const draft = visualDraftSnapshot();
+  let draft;
+  try {
+    draft = shortMode() ? shortDraftSnapshot() : visualDraftSnapshot();
+  } catch (error) {
+    feedback.textContent = error.message;
+    return;
+  }
   const version = visualLoadVersion;
   const editVersion = compositionEditVersion;
   compositionBusy = true;

@@ -237,6 +237,71 @@ class ShortAudioSelection {
     return {id: recording.id, url: url.href, title: scene.title || "Audio recording"};
   }
 
+  async restoreSelection(saved) {
+    if (!this.active || this.button.disabled) {
+      throw new Error("Short audio is busy or inactive.");
+    }
+    const version = ++this.version;
+    this.button.disabled = true;
+    this.recording = null;
+    this.invalidateRefinement();
+    this.editor.stop();
+
+    const ensureCurrent = () => {
+      if (version !== this.version || !this.active) {
+        throw new Error("Audio restoration cancelled.");
+      }
+    };
+
+    try {
+      const preset = saved.refinement || "";
+      if (![...this.preset.options].some(option => option.value === preset)) {
+        throw new Error("Saved refinement rule is unavailable.");
+      }
+      this.status.textContent = "Finding saved recording…";
+      const recording = await this.resolve(saved.recording_id);
+      ensureCurrent();
+      this.status.textContent = "Restoring saved audio trim…";
+      await this.editor.load(recording);
+      ensureCurrent();
+
+      if (!this.editor.buffer ||
+          !Number.isFinite(saved.start) ||
+          !Number.isFinite(saved.end) ||
+          saved.start < 0 ||
+          saved.end > this.editor.buffer.duration ||
+          saved.end - saved.start < 0.1 ||
+          saved.end - saved.start > 90) {
+        throw new Error("Saved trim is outside the available recording.");
+      }
+
+      this.editor.setBoundary("end", saved.end);
+      this.editor.setBoundary("start", saved.start);
+      this.recording = recording;
+      this.preset.value = preset;
+      this.invalidateRefinement();
+
+      if (preset) {
+        this.intensity.value = String(saved.intensity);
+        this.intensity.dispatchEvent(new Event("input", {bubbles: true}));
+        this.invalidateRefinement();
+      }
+
+      this.status.textContent = recording.title + " · saved trim restored";
+    } catch (error) {
+      if (version === this.version && this.active) {
+        this.recording = null;
+        this.status.textContent = error.message;
+      }
+      throw error;
+    } finally {
+      if (version === this.version) {
+        this.button.disabled = false;
+        this.invalidateRefinement();
+      }
+    }
+  }
+
   async paste() {
     if (!this.active || this.button.disabled) return;
     const version = ++this.version;
