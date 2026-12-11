@@ -343,20 +343,39 @@ function parseMusicBatchDocument(text) {
   const entries = [];
   let current = null;
   let theme = null;
+  let awaitingTheme = false;
 
-  for (const rawLine of text.replace(/\r\n?/g, "\n").replace(/\\\s*\n/g, "\n").split("\n")) {
-    const line = rawLine.trim();
-    const themeMatch = line.match(/^batch_theme:\s*(.+)$/i);
-    const header = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*$/);
+  const normalized = text
+    .replace(/\r\n?|\u2028|\u2029/g, "\n")
+    .replace(/\\[ \t]*\n/g, "\n");
 
-    if (themeMatch && !current) {
-      if (theme !== null) {
-        throw new Error("Batch theme may only appear once.");
-      }
-      theme = themeMatch[1].trim();
-    } else if (header) {
+  for (const rawLine of normalized.split("\n")) {
+    const line = rawLine.trim().replace(/^[\u200B\uFEFF]+/, "").trim();
+    if (awaitingTheme && line) {
+      if (/^[A-Za-z_][A-Za-z0-9_]*\s*[:：]/.test(line))
+        throw new Error("Missing batch theme value.");
+      theme = line;
+      awaitingTheme = false;
+      continue;
+    }
+
+    const themeMatch = line.match(/^batch_theme\s*[:：]\s*(.*)$/i);
+    const header = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*[:：]\s*$/);
+    const inline = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*[:：]\s+(.+)$/);
+
+    if (themeMatch) {
+      if (theme !== null || awaitingTheme || current)
+        throw new Error("Batch theme must appear once, before compositions.");
+      if (themeMatch[1].trim()) theme = themeMatch[1].trim();
+      else awaitingTheme = true;
+    } else if (header || (inline && /_/.test(inline[1]))) {
+      if (!theme) throw new Error("Missing batch_theme: at the beginning of the document.");
       if (current) entries.push(current);
-      current = { filename: header[1], lines: [] };
+      const match = header || inline;
+      current = {
+        filename: match[1],
+        lines: header ? [] : [match[2]]
+      };
     } else if (current) {
       current.lines.push(rawLine);
     } else if (line) {
@@ -366,7 +385,7 @@ function parseMusicBatchDocument(text) {
 
   if (current) entries.push(current);
 
-  if (!theme) {
+  if (!theme || awaitingTheme) {
     throw new Error("Missing batch_theme: at the beginning of the document.");
   }
 
@@ -388,6 +407,9 @@ function parseMusicBatchDocument(text) {
   const compositions = entries.map((entry, index) => {
     const filename = entry.filename.toLowerCase();
 
+    if (filename.length > 60 || !/[a-z0-9]/.test(filename))
+      throw new Error(`Invalid filename: ${filename}`);
+
     if (names.has(filename)) {
       throw new Error(`Duplicate filename: ${filename}`);
     }
@@ -397,6 +419,9 @@ function parseMusicBatchDocument(text) {
     if (!prompt) {
       throw new Error(`Missing description for ${filename}.`);
     }
+
+    if (Array.from(prompt).length > 2000)
+      throw new Error(`Description exceeds 2000 characters: ${filename}.`);
 
     names.add(filename);
     return { filename, prompt };
