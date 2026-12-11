@@ -85,23 +85,14 @@ function shortPublicationReady() {
 
 function refreshDirectShort() {
   if (!shortMode()) return;
-  const count = orderedVisualUnits().length;
-  const status = $("#short-card-validation");
-  try {
-    const cards = ShortDirect.parseCards($("#short-text-cards").value, count);
-    status.textContent = `${cards.size} text card(s) · ${count} playback unit(s).`;
-  } catch (error) {
-    status.textContent = error.message;
-  }
   reviewButton.disabled = !publicationReady();
 }
 
 async function prepareDirectShort() {
   const selection = currentComposeSelection();
-  const text = $("#short-text-cards").value;
   const version = compositionEditVersion;
   const soundtrack = await shortAudio.composerSoundtrack();
-  const timeline = await ShortDirect.buildTimeline(selection, soundtrack, text, async path => {
+  const timeline = await ShortDirect.buildTimeline(selection, soundtrack, async path => {
     const asset = visualAssets.find(item => item.path === path && item.kind === "gif");
     if (!asset) throw new Error("Selected GIF is unavailable.");
     const response = await fetch(`${API}/assets/file?${visualAssetParams(asset, selection.project)}`,
@@ -111,7 +102,6 @@ async function prepareDirectShort() {
   });
   if (!shortMode() || version !== compositionEditVersion ||
       JSON.stringify(selection) !== JSON.stringify(currentComposeSelection()) ||
-      text !== $("#short-text-cards").value ||
       JSON.stringify(soundtrack.selection) !== JSON.stringify(shortAudio.selection))
     throw new Error("Selection changed during preparation. Render again.");
   if ($("#short-destination-instagram").checked &&
@@ -119,9 +109,8 @@ async function prepareDirectShort() {
     throw new Error("Instagram requires a soundtrack from 3 to under 60 seconds.");
   approvedShortSoundtrack = soundtrack;
   shortCompositionDraft = {timeline, soundtrack: soundtrack.selection, canvas: "1:1"};
-  const overlays = timeline.clips.filter(clip => clip.text_overlay).length;
   $("#short-composition-summary").textContent =
-    `1:1 · ${soundtrack.duration.toFixed(2)} s · ${timeline.clips.length} playback units · ${overlays} text cards.`;
+    `1:1 · ${soundtrack.duration.toFixed(2)} s · ${timeline.clips.length} playback units.`;
 }
 
 async function submitShortProduction() {
@@ -496,26 +485,14 @@ function shortDraftSnapshot() {
   if (audio.end - audio.start < 0.1 || audio.end - audio.start > 90) {
     throw new Error("Select between 0.1 and 90 seconds of audio.");
   }
-  const units = orderedVisualUnits();
-  const cards = ShortDirect.parseCards($("#short-text-cards").value, units.length);
   return {
     ...visualDraftSnapshot(),
     schema_version: 2,
     timeline: null,
     short: {
-      soundtrack_selection: structuredClone(audio),
-      text_cards: [...cards.entries()]
-        .sort(([a], [b]) => a - b)
-        .map(([index, card]) => ({playback_index: index, ...card}))
+      soundtrack_selection: structuredClone(audio)
     }
   };
-}
-
-function restoreTextCards(cards) {
-  return cards.map(card =>
-    `${card.playback_index}. ${card.heading}` +
-    (card.subtitle ? "\n" + card.subtitle : "")
-  ).join("\n\n");
 }
 
 function visualDraftSnapshot(visual = null) {
@@ -606,7 +583,7 @@ compositionSelect.addEventListener("change", async () => {
       throw new Error("Unsupported saved composition version.");
     }
     if (draft.schema_version === 2) {
-      if (!draft.short?.soundtrack_selection || !Array.isArray(draft.short.text_cards)) {
+      if (!draft.short?.soundtrack_selection) {
         throw new Error("Invalid saved Short composition.");
       }
       if (!shortMode()) {
@@ -619,7 +596,6 @@ compositionSelect.addEventListener("change", async () => {
       if (editVersion !== compositionEditVersion || !shortMode()) {
         throw new Error("Selection changed while restoring; choose the composition again.");
       }
-      $("#short-text-cards").value = restoreTextCards(draft.short.text_cards);
     }
 
     gifIdentityNumbers.clear();
@@ -636,7 +612,7 @@ compositionSelect.addEventListener("change", async () => {
       : "Saved playback order restored.";
     if (draft.schema_version === 2) {
       refreshDirectShort();
-      composerStatus.textContent = "Saved Short playback order, audio trim and text cards restored.";
+      composerStatus.textContent = "Saved Short playback order and audio trim restored.";
       feedback.textContent = draft.short.soundtrack_selection.refinement
         ? "Short composition loaded. Prepare a new refinement preview before rendering."
         : "Short composition loaded.";
@@ -681,7 +657,7 @@ function invalidateVisualComposition() {
   approvedShortSoundtrack = null;
   if (shortMode()) reviewButton.disabled = true;
   $("#short-composition-summary").textContent =
-    "Select audio and GIFs, paste text cards, then render directly.";
+    "Select audio and GIFs, then render directly.";
   composerSoundtrack = null;
   invalidateReview();
   composerStage.hidden = true;
@@ -1293,7 +1269,7 @@ function renderGifOrder() {
     number.title = grouped ? "GIF group" : "Stable GIF identity";
     if (shortMode()) {
       number.textContent = String(index + 1);
-      number.title = "Playback position for numbered text cards";
+      number.title = "Playback position";
     }
     const name = document.createElement("span");
     name.className = "publish-order-label";
@@ -2049,19 +2025,13 @@ function sendComposerSelection() {
   }, location.origin);
 }
 
-$("#short-text-cards").addEventListener("input", () => {
-  shortCompositionDraft = null;
-  approvedShortSoundtrack = null;
-  refreshDirectShort();
-});
-
 shortAudio.onReadyChange = refreshDirectShort;
 shortAudio.onSelectionChange = () => {
   shortCompositionDraft = null;
   approvedShortSoundtrack = null;
   if (shortMode()) reviewButton.disabled = true;
   $("#short-composition-summary").textContent =
-    "Select audio and GIFs, paste text cards, then render directly.";
+    "Select audio and GIFs, then render directly.";
   composerSoundtrack = null;
   if (composerSelection?.mode === "short") {
     if (composerWindow && !composerWindow.closed) composerWindow.close();
@@ -2107,7 +2077,6 @@ function syncShortMode() {
   $("#jazz-refiner").hidden = enabled;
   shortAudio.setActive(enabled);
   $("#short-publication-options").hidden = !enabled;
-  $("#short-direct-panel").hidden = !enabled;
   renderGifOrder();
   refreshDirectShort();
   reviewButton.textContent = enabled ? "Render Short" : "Publish";
@@ -2367,10 +2336,9 @@ window.addEventListener("message", event => {
       };
       composerStatus.textContent =
         `Short timeline received (${draft.clips.length} clips). Saved locally for this session.`;
-      const overlayCount = draft.clips.filter(clip => clip.text_overlay).length;
       const duration = draft.clips.reduce((sum, clip) => sum + clip.duration_seconds, 0);
       $("#short-composition-summary").textContent =
-        `1:1 · ${duration.toFixed(2)} s · ${draft.clips.length} visual units · ${overlayCount} text overlays.`;
+        `1:1 · ${duration.toFixed(2)} s · ${draft.clips.length} visual units.`;
       reviewButton.disabled = !publicationReady();
       return;
     }
