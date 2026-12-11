@@ -12,7 +12,7 @@
   <script src="./short-waveform.js?v=ef05b1e840e85e96" defer></script>
   <script src="./short-audio.js?v=3dbee7a1ba3f36d7" defer></script>
   <script src="./short-direct.js?v=ce89e662347fedd9" defer></script>
-  <script src="./publish.js?v=6dc825706ba0d810" defer></script>
+  <script src="./publish.js?v=8b559a32ea71b98c" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -292,7 +292,8 @@
             <option value="orsi_9090">@orsi_9090</option>
           </select>
         </label>
-        <p>Render first, then approve publication. Instagram requires a video from 3 to under 60 seconds.</p>
+        <label><input type="checkbox" id="short-retain-rendered-video"> Keep rendered video</label>
+        <p>Render Short approves automatic publication to the selected destinations. Instagram requires a video from 3 to under 60 seconds.</p>
       </div>
       <button id="review-manifest" type="button" disabled>Publish</button>
 <div id="destination-panel" hidden>

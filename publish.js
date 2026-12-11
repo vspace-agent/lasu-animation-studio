@@ -124,9 +124,11 @@ async function submitShortProduction() {
       youtube: $("#short-destination-youtube").checked,
       instagram: $("#short-destination-instagram").checked,
       account: $("#short-instagram-account").value,
-      caption: $("#short-video-caption").value
+      caption: $("#short-video-caption").value,
+      retain_video: $("#short-retain-rendered-video").checked
     };
     const manifest = {
+      destination_approval: {...preferences, approved: true},
       timeline: structuredClone(shortCompositionDraft.timeline),
       publication: {
         title: $("#short-video-title").value.trim(),
@@ -2733,6 +2735,26 @@ async function destinationAction(id, action, payload) {
 async function showDestinationStage(data, id) {
   const panel = $("#destination-panel");
   const selection = data.destinations;
+
+  if (data.automatic_publication && !selection) {
+    panel.hidden = true;
+    if (data.render_ready || ["failed", "completed"].includes(data.render)) {
+      if (["failed", "completed"].includes(data.render)) {
+        updateTaskReport(
+          "Publication handoff unconfirmed",
+          "Check cloud status before taking further action. Do not render again."
+        );
+      } else {
+        updateTaskReport(
+          "Preparing automatic publication",
+          "The cloud is dispatching the approved destinations."
+        );
+        automationTimer = setTimeout(monitorProduction, 15000);
+      }
+      return true;
+    }
+    return false;
+  }
 
   if (!selection && !(data.render_ready &&
       data.render === "completed" &&
