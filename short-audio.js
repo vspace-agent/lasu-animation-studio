@@ -291,6 +291,10 @@ class ShortAudioSelection {
     } catch (error) {
       if (version === this.version && this.active) {
         this.recording = null;
+        this.editor.version++;
+        this.editor.stop();
+        this.editor.buffer = null;
+        document.getElementById("wave-editor").hidden = true;
         this.status.textContent = error.message;
       }
       throw error;

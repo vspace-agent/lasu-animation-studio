@@ -476,6 +476,98 @@ let composerSoundtrack = null;
 let compositionBusy = false;
 let compositionEditVersion = 0;
 const compositionSelect = $("#saved-visual-composition");
+const compositionName = $("#composition-name");
+let activeComposition = null;
+let compositionRecords = new Map();
+
+function syncCompositionActions() {
+  const active = activeComposition?.project === projectSelect.value;
+  const ready = !compositionBusy && !!projectSelect.value;
+  $("#save-gif-selection").disabled = !ready || !selectedGifPaths.length;
+  $("#update-composition").disabled = !ready || !active || !selectedGifPaths.length;
+  $("#rename-composition").disabled = !ready || !active;
+  $("#remove-composition").disabled = !ready || !active;
+  compositionName.disabled = compositionBusy;
+}
+
+function editorSnapshot() {
+  return {
+    mode: $("#publishing-preset").value,
+    audio_batch: batchSelect.value,
+    jazz_refiner: $("#jazz-refiner-preset").value,
+    refinement_intensities: selectedRefinerIntensities(),
+    channel: youtubeChannel.value,
+    playlist: youtubePlaylist.value,
+    title: $("#video-title").value,
+    description: $("#video-description").value,
+    short_title: $("#short-video-title").value,
+    short_caption: $("#short-video-caption").value,
+    youtube: $("#short-destination-youtube").checked,
+    instagram: $("#short-destination-instagram").checked,
+    instagram_account: $("#short-instagram-account").value
+  };
+}
+
+function editableDraftSnapshot() {
+  if (shortMode() && shortAudio.button.disabled) {
+    throw new Error("Wait for audio loading to finish.");
+  }
+  const audio = shortMode() ? shortAudio.selection : null;
+  if (audio && (audio.end - audio.start < 0.1 || audio.end - audio.start > 90)) {
+    throw new Error("Select between 0.1 and 90 seconds of audio.");
+  }
+  return {
+    ...visualDraftSnapshot(),
+    schema_version: 3,
+    display_name: compositionName.value.trim(),
+    editor: editorSnapshot(),
+    timeline: shortMode() ? null : visualDraftSnapshot().timeline,
+    short: audio ? {soundtrack_selection: structuredClone(audio)} : null
+  };
+}
+
+function clearCompositionAudio() {
+  shortAudio.setActive(false);
+  shortAudio.setActive(shortMode());
+}
+
+function restoreEditorFields(editor) {
+  const missing = [];
+  function select(id, value) {
+    const element = $(id);
+    element.value = value;
+    if (value && element.value !== value) missing.push(id.slice(1));
+  }
+  select("#audio-batch", editor.audio_batch);
+  closeThemeResults();
+  select("#jazz-refiner-preset", editor.jazz_refiner);
+  refinerIntensityValues.clear();
+  for (const [preset, intensity] of Object.entries(editor.refinement_intensities || {})) {
+    if ([...jazzPreset.options].some(option => option.value === preset)) {
+      refinerIntensityValues.set(preset, intensity);
+    } else {
+      missing.push("refinement:" + preset);
+    }
+  }
+  updateRefinerIntensitySettings();
+  if (!shortMode()) renderAudio();
+  select("#youtube-channel", editor.channel);
+  refreshPlaylistChoices(editor.playlist);
+  select("#youtube-playlist", editor.playlist);
+  $("#video-title").value = editor.title;
+  $("#video-description").value = editor.description;
+  descriptionEdited = true;
+  $("#short-video-title").value = editor.short_title;
+  $("#short-video-caption").value = editor.short_caption;
+  $("#short-destination-youtube").checked = editor.youtube;
+  $("#short-destination-instagram").checked = editor.instagram;
+  select("#short-instagram-account", editor.instagram_account);
+  $("#short-destination-instagram").dispatchEvent(new Event("change"));
+  updateDestinationNotice();
+  invalidateReview();
+  refreshDirectShort();
+  return missing;
+}
 
 function shortDraftSnapshot() {
   const audio = shortAudio.selection;
@@ -525,18 +617,37 @@ function publishingTimeline(timeline) {
 }
 
 async function refreshCompositionLibrary(project, version, selected = "") {
-  const result = await getJSON(`/publishing/compositions?${new URLSearchParams({project})}`);
+  const result = await getJSON(`/publishing/composition-library?${new URLSearchParams({project})}`);
   if (version !== visualLoadVersion || project !== projectSelect.value) return;
   if (result.project !== project || !Array.isArray(result.compositions)) {
     throw new Error("Invalid composition library response.");
   }
+  compositionRecords = new Map();
   compositionSelect.replaceChildren(new Option("Start fresh", ""));
-  for (const name of result.compositions) {
-    const match = /^composition_([0-9]{2,6})\.json$/.exec(name);
-    if (match) compositionSelect.add(new Option(`Composition ${match[1]}`, name));
+  for (const record of result.compositions) {
+    if (/^composition_(?:[0-9]{2,6}|[0-9a-f]{32})\.json$/.test(record.name)) {
+      compositionRecords.set(record.name, record);
+      compositionSelect.add(new Option(record.display_name, record.name));
+    }
   }
   compositionSelect.value = selected;
   compositionSelect.disabled = false;
+  if (activeComposition?.project !== project || !compositionRecords.has(activeComposition?.name)) {
+    activeComposition = null;
+    compositionName.value = "";
+  }
+  syncCompositionActions();
+}
+
+async function mutateComposition(payload) {
+  const response = await fetch(`${API}/publishing/composition-library`, {
+    method: "POST",
+    headers: {...headers(), "Content-Type": "application/json"},
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.detail || "Composition operation failed.");
+  return result;
 }
 
 async function persistVisualComposition(draft, firstOnly) {
@@ -559,19 +670,29 @@ compositionSelect.addEventListener("change", async () => {
   const editVersion = compositionEditVersion;
   const name = compositionSelect.value;
   const feedback = $("#gif-save-status");
+  activeComposition = null;
+  compositionName.value = "";
   if (!name) {
     gifIdentityNumbers.clear();
     singleCyclePaths.clear();
     collapsedGifGroups.clear();
     applyVisualUnits([]);
+    clearCompositionAudio();
+    $("#short-video-title").value = "";
+    $("#short-video-caption").value = "";
+    $("#video-title").value = "";
+    $("#video-description").value = "";
     feedback.textContent = "Fresh composition.";
+    syncCompositionActions();
     return;
   }
+  compositionBusy = true;
   compositionSelect.disabled = true;
+  syncCompositionActions();
   try {
-    const result = await getJSON(`/publishing/compositions/${encodeURIComponent(name)}?${new URLSearchParams({project})}`);
+    const result = await getJSON(`/publishing/composition-library/${encodeURIComponent(name)}?${new URLSearchParams({project})}`);
     if (version !== visualLoadVersion || project !== projectSelect.value) return;
-    if (editVersion !== compositionEditVersion) throw new Error("Visual selection changed while loading; choose the composition again.");
+    if (editVersion !== compositionEditVersion) throw new Error("Visual selection changed while loading; reopen the composition.");
     const draft = result.draft;
     const available = new Set(visualAssets.map(asset => asset.path));
     if (result.name !== name || draft?.project !== project ||
@@ -579,24 +700,17 @@ compositionSelect.addEventListener("change", async () => {
         draft.gif_paths.some(path => !available.has(path))) {
       throw new Error("Saved composition contains unavailable GIFs; current selection retained.");
     }
-    if (![1, 2].includes(draft.schema_version)) {
+    if (![1, 2, 3].includes(draft.schema_version)) {
       throw new Error("Unsupported saved composition version.");
     }
-    if (draft.schema_version === 2) {
-      if (!draft.short?.soundtrack_selection) {
-        throw new Error("Invalid saved Short composition.");
-      }
-      if (!shortMode()) {
-        $("#publishing-preset").value = "short";
-        syncShortMode();
-      }
-      feedback.textContent = "Restoring saved recording and trim…";
-      await shortAudio.restoreSelection(draft.short.soundtrack_selection);
-      if (version !== visualLoadVersion || project !== projectSelect.value) return;
-      if (editVersion !== compositionEditVersion || !shortMode()) {
-        throw new Error("Selection changed while restoring; choose the composition again.");
-      }
+
+    if (draft.editor) {
+      $("#publishing-preset").value = draft.editor.mode;
+    } else {
+      $("#publishing-preset").value = draft.schema_version === 2 ? "short" : "turbo_long_listen";
     }
+    syncShortMode();
+    clearCompositionAudio();
 
     gifIdentityNumbers.clear();
     for (const [path, number] of Object.entries(draft.gif_identities)) {
@@ -606,26 +720,56 @@ compositionSelect.addEventListener("change", async () => {
     collapsedGifGroups.clear();
     applyVisualUnits(draft.visual_units);
     visualCompositionDraft = publishingTimeline(draft.timeline);
-    compositionSelect.value = name;
-    composerStatus.textContent = draft.timeline
-      ? "Saved timeline restored; open Composer to refine."
-      : "Saved playback order restored.";
-    if (draft.schema_version === 2) {
-      refreshDirectShort();
-      composerStatus.textContent = "Saved Short playback order and audio trim restored.";
-      feedback.textContent = draft.short.soundtrack_selection.refinement
-        ? "Short composition loaded. Prepare a new refinement preview before rendering."
-        : "Short composition loaded.";
-    } else {
-      feedback.textContent = "Composition loaded.";
+
+    const missing = draft.editor ? restoreEditorFields(draft.editor) : [];
+    if (!draft.editor) {
+      batchSelect.value = "";
+      closeThemeResults();
+      jazzPreset.value = "";
+      refinerIntensityValues.clear();
+      updateRefinerIntensitySettings();
+      if (!shortMode()) renderAudio();
+      $("#short-video-title").value = "";
+      $("#short-video-caption").value = "";
+      $("#video-title").value = "";
+      $("#video-description").value = "";
     }
+    const restoredVersion = compositionEditVersion;
+    let audioWarning = "";
+    if (draft.short?.soundtrack_selection) {
+      feedback.textContent = "Restoring saved recording and trim…";
+      try {
+        await shortAudio.restoreSelection(draft.short.soundtrack_selection);
+      } catch (error) {
+        audioWarning = "Audio not restored: " + error.message;
+      }
+    }
+    if (version !== visualLoadVersion || project !== projectSelect.value) return;
+    if (restoredVersion !== compositionEditVersion) {
+      throw new Error("Selection changed while restoring; reopen the composition.");
+    }
+    activeComposition = {project, name, generation: result.generation};
+    compositionSelect.value = name;
+    compositionName.value = result.display_name;
+    composerStatus.textContent = "Saved visual playback restored.";
+    refreshDirectShort();
+    feedback.textContent = [
+      "Composition opened.",
+      !draft.editor ? "Legacy record: publication settings were not saved." : "",
+      draft.schema_version === 1 ? "No audio was saved in this legacy record." : "",
+      audioWarning,
+      missing.length ? "Unavailable settings: " + missing.join(", ") : ""
+    ].filter(Boolean).join(" ");
+    if (audioWarning || missing.length) activeComposition = null;
   } catch (error) {
     if (version === visualLoadVersion) {
       compositionSelect.value = "";
       feedback.textContent = error.message;
     }
   } finally {
+    compositionBusy = false;
     if (version === visualLoadVersion) compositionSelect.disabled = false;
+    syncCompositionActions();
   }
 });
 const singleCyclePaths = new Set();
@@ -651,7 +795,6 @@ function currentComposeSelection() {
 }
 function invalidateVisualComposition() {
   compositionEditVersion += 1;
-  compositionSelect.value = "";
   visualCompositionDraft = null;
   shortCompositionDraft = null;
   approvedShortSoundtrack = null;
@@ -1402,7 +1545,7 @@ function updateGifSelection() {
   if (availableCount) availableCount.textContent =
     `${visualAssets.length - selectedGifPaths.length} GIF(s) available to add`;
   renderGifOrder();
-  $("#save-gif-selection").disabled = compositionBusy || selectedGifPaths.length === 0;
+  syncCompositionActions();
   composerButton.disabled = selectedGifPaths.length === 0;
   refreshDirectShort();
 }
@@ -1971,34 +2114,69 @@ function previewManifest(model = selectedModel()) {
   };
 }
 
-$("#save-gif-selection").addEventListener("click", async () => {
-  if (compositionBusy || !selectedGifPaths.length || !projectSelect.value) return;
-  const button = $("#save-gif-selection");
+async function runCompositionOperation(operation) {
+  if (compositionBusy || !projectSelect.value) return;
+  const project = projectSelect.value;
+  const version = visualLoadVersion;
   const feedback = $("#gif-save-status");
-  let draft;
+  const name = compositionName.value.trim();
+  const active = activeComposition;
+  if (operation !== "create" && active?.project !== project) return;
+  if (operation !== "remove" && !name) {
+    feedback.textContent = "Enter a composition name.";
+    compositionName.focus();
+    return;
+  }
+  if (operation === "remove" && !window.confirm(
+    `Remove "${compositionRecords.get(active.name)?.display_name || name}"? Source audio and GIFs will be retained.`
+  )) return;
+
+  let payload = {operation};
+  if (operation !== "create") {
+    payload = {...payload, project, name: active.name, generation: active.generation};
+  }
   try {
-    draft = shortMode() ? shortDraftSnapshot() : visualDraftSnapshot();
+    if (operation === "create" || operation === "update") {
+      payload.draft = editableDraftSnapshot();
+    } else if (operation === "rename") {
+      payload.display_name = name;
+    }
   } catch (error) {
     feedback.textContent = error.message;
     return;
   }
-  const version = visualLoadVersion;
-  const editVersion = compositionEditVersion;
+
   compositionBusy = true;
-  button.disabled = true;
-  feedback.textContent = "Saving new composition…";
+  compositionSelect.disabled = true;
+  syncCompositionActions();
+  feedback.textContent = "Saving composition library…";
   try {
-    const result = await persistVisualComposition(draft, false);
-    await refreshCompositionLibrary(draft.project, version,
-      editVersion === compositionEditVersion ? result.name : "");
-    if (version === visualLoadVersion) feedback.textContent = `Saved ${result.name}`;
+    const result = await mutateComposition(payload);
+    if (version !== visualLoadVersion || project !== projectSelect.value) return;
+    if (operation === "remove") {
+      activeComposition = null;
+      compositionName.value = "";
+      await refreshCompositionLibrary(project, version);
+      feedback.textContent = "Composition removed. Current editor and source assets retained.";
+    } else {
+      activeComposition = {project, name: result.name, generation: result.generation};
+      compositionName.value = result.display_name;
+      await refreshCompositionLibrary(project, version, result.name);
+      feedback.textContent = operation === "rename" ? "Composition renamed." : "Composition saved.";
+    }
   } catch (error) {
     if (version === visualLoadVersion) feedback.textContent = error.message;
   } finally {
     compositionBusy = false;
-    button.disabled = !selectedGifPaths.length;
+    if (version === visualLoadVersion) compositionSelect.disabled = false;
+    syncCompositionActions();
   }
-});
+}
+
+$("#save-gif-selection").addEventListener("click", () => runCompositionOperation("create"));
+$("#update-composition").addEventListener("click", () => runCompositionOperation("update"));
+$("#rename-composition").addEventListener("click", () => runCompositionOperation("rename"));
+$("#remove-composition").addEventListener("click", () => runCompositionOperation("remove"));
 
 batchSelect.addEventListener("change", () => {
   descriptionEdited = false;
@@ -2102,6 +2280,9 @@ $("#publishing-preset").addEventListener("change", () => {
   setStatus("Automation selection updated. Review the production manifest.");
 });
 projectSelect.addEventListener("change", async () => {
+  activeComposition = null;
+  compositionName.value = "";
+  syncCompositionActions();
   if (projectSelect.value && visualSourceMode.value !== "gif") {
     clearCoverImage();
     libraryCoverImages.replaceChildren();
@@ -2345,7 +2526,6 @@ window.addEventListener("message", event => {
 
     visualCompositionDraft = structuredClone(draft);
     compositionEditVersion += 1;
-    compositionSelect.value = "";
     invalidateReview();
     composerStatus.textContent =
       `Draft received (${draft.clips.length} clips). Local timeline refinement saved in this page.`;
