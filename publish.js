@@ -2872,8 +2872,6 @@ $("#approve-destinations").addEventListener("click", async () => {
     return;
   }
 
-  if (!confirm("Publish this rendered video to the selected destinations?")) return;
-
   destinationActionBusy = true;
   $("#approve-destinations").disabled = true;
 
