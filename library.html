@@ -7,7 +7,7 @@
   <title>Lasu 🦩 · Visual Library</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css">
-<link rel="stylesheet" href="./gallery.css?v=84e1261c88331efb">
+<link rel="stylesheet" href="./gallery.css?v=db1392c2334fde76">
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
@@ -44,13 +44,22 @@
           <select id="gallery-project" hidden aria-label="Selected project"></select>
         </div>
       </div>
-      <p id="gallery-status" role="status" aria-live="polite">Loading gallery…</p>
+      <div id="gallery-move-tools" class="gallery-move-tools" hidden>
+      <button id="gallery-select-all" type="button">Select visible files</button>
+      <button id="gallery-clear-selection" type="button">Clear selection</button>
+      <label>Move to project
+        <select id="gallery-move-destination"></select>
+      </label>
+      <button id="gallery-move-selected" type="button" disabled>Move Selected (0)</button>
+      <p id="gallery-move-status" role="status" aria-live="polite"></p>
+    </div>
+    <p id="gallery-status" role="status" aria-live="polite">Loading gallery…</p>
       <div id="gallery-grid" class="public-gallery-grid"></div>
       <button id="gallery-more" type="button" hidden>Load more</button>
     </section>
 </main>
   <footer>Made in Mushroom House 🍄 Studio</footer>
-<script src="./gallery.js?v=59131c15e51e1b3c"></script>
+<script src="./gallery.js?v=50216d2c8df509c5"></script>
 
 </body>
 </html>

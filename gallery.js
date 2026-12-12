@@ -21,6 +21,141 @@ let assets = [];
 let visible = [];
 let rendered = 0;
 let publishedAt = "";
+const deviceToken = localStorage.getItem("lasu-device-token");
+const moveAPI = "https://lasu-animation-ne47r3hq3a-uc.a.run.app/assets/move";
+const moveTools = document.querySelector("#gallery-move-tools");
+const moveDestination = document.querySelector("#gallery-move-destination");
+const moveButton = document.querySelector("#gallery-move-selected");
+const selectAll = document.querySelector("#gallery-select-all");
+const clearSelection = document.querySelector("#gallery-clear-selection");
+const moveStatus = document.querySelector("#gallery-move-status");
+const selected = new Set();
+let moving = false;
+moveTools.hidden = !deviceToken;
+
+function movable(asset) {
+  if (!deviceToken) return false;
+  const parts = asset.path.split("/");
+  if (parts.length !== 4) return false;
+  const [family, category, project, filename] = parts;
+  if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(project)) return false;
+  const identity = filename.split(".");
+  if (identity.length !== 2 || !/^[a-f0-9]{64}$/.test(identity[0])) return false;
+  const formats = {
+    "images/Lasu_images": ["png", "jpg"],
+    "images/sprite_sheets": ["png", "jpg"],
+    "images/covers": ["png", "jpg"],
+    "animations/gifs": ["gif"],
+    "animations/mp4": ["mp4"]
+  };
+  return (formats[family + "/" + category] || []).includes(identity[1]);
+}
+
+function selectedAssets() {
+  return assets.filter(asset => selected.has(asset.path));
+}
+
+function eligibleVisible() {
+  const source = projectOf(selectedAssets()[0] || {path: ""});
+  return visible.slice(0, rendered).filter(asset =>
+    movable(asset) && (!selected.size || projectOf(asset) === source)
+  );
+}
+
+function updateMoveSelection() {
+  if (!deviceToken) return;
+  const source = selectedAssets()[0];
+  const projects = assets.map(projectOf).filter(project =>
+    /^[a-z0-9][a-z0-9_-]{0,79}$/.test(project) &&
+    (!source || project !== projectOf(source))
+  );
+  options(moveDestination, projects, "Choose destination", readable);
+  moveDestination.disabled = moving || !selected.size;
+  moveButton.disabled = moving || !selected.size || !moveDestination.value;
+  moveButton.textContent = `Move Selected (${selected.size})`;
+  clearSelection.disabled = moving || !selected.size;
+  selectAll.disabled = moving || selected.size >= 100 ||
+    !eligibleVisible().some(asset => !selected.has(asset.path));
+  for (const input of grid.querySelectorAll(".gallery-move-checkbox")) {
+    input.checked = selected.has(input.dataset.path);
+    input.disabled = moving || (!input.checked && (
+      selected.size >= 100 ||
+      (source && input.dataset.project !== projectOf(source))
+    ));
+  }
+}
+
+selectAll.addEventListener("click", () => {
+  const candidates = eligibleVisible();
+  const source = projectOf(selectedAssets()[0] || candidates[0] || {path: ""});
+  for (const asset of candidates) {
+    if (selected.size >= 100) break;
+    if (projectOf(asset) === source) selected.add(asset.path);
+  }
+  updateMoveSelection();
+});
+
+clearSelection.addEventListener("click", () => {
+  selected.clear();
+  updateMoveSelection();
+});
+moveDestination.addEventListener("change", updateMoveSelection);
+
+moveButton.addEventListener("click", async () => {
+  const files = selectedAssets();
+  const destination = moveDestination.value;
+  if (moving || !files.length || !destination) return;
+  const source = projectOf(files[0]);
+  if (source === destination || files.some(asset => projectOf(asset) !== source)) return;
+  if (!window.confirm(`Move ${files.length} file(s) from "${source}" to "${destination}"?`)) return;
+  moving = true;
+  updateMoveSelection();
+  moveStatus.textContent = "Moving selected files…";
+  try {
+    const response = await fetch(moveAPI, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${deviceToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        source_project: source,
+        destination_project: destination,
+        paths: files.map(asset => asset.path)
+      })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(
+      typeof result.detail === "string" ? result.detail : "Move failed."
+    );
+    if (!Array.isArray(result.moved)) throw new Error("Unexpected move response.");
+    const movedPaths = new Set(result.moved.map(item => item.from));
+    const destinations = new Map(assets.map(asset => [asset.path, asset]));
+    for (const item of result.moved) {
+      const original = destinations.get(item.from);
+      if (original) {
+        destinations.set(item.to, {
+          ...(destinations.get(item.to) || original),
+          path: item.to,
+          workspace_archived: false
+        });
+      }
+    }
+    assets = [...destinations.values()].filter(asset => !movedPaths.has(asset.path));
+    selected.clear();
+    options(projectSelect, assets.filter(asset =>
+      !categorySelect.value || asset.category === categorySelect.value
+    ).map(projectOf), "All projects", readable);
+    closeProjectResults();
+    filter();
+    moveStatus.textContent = `Moved ${result.moved.length} file(s) to ${readable(destination)}.`;
+  } catch (error) {
+    moveStatus.textContent = `${error.message} Reload the library before retrying.`;
+  } finally {
+    moving = false;
+    updateMoveSelection();
+  }
+});
 
 function assetURL(asset) {
   return BASE + asset.path.split("/").map(encodeURIComponent).join("/");
@@ -114,6 +249,22 @@ function card(asset) {
   button.type = "button";
   button.textContent = "Download original";
   button.addEventListener("click", () => download(asset, button));
+  if (movable(asset)) {
+    const label = document.createElement("label");
+    label.className = "gallery-selection-label";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.className = "gallery-move-checkbox";
+    input.dataset.path = asset.path;
+    input.dataset.project = projectOf(asset);
+    input.addEventListener("change", () => {
+      if (input.checked) selected.add(asset.path);
+      else selected.delete(asset.path);
+      updateMoveSelection();
+    });
+    label.append(input, document.createTextNode("Select for move"));
+    details.append(label);
+  }
   details.append(title, meta, filename, button);
   article.append(media, details);
   return article;
@@ -126,11 +277,13 @@ function renderNext() {
   grid.append(fragment);
   rendered += batch.length;
   more.hidden = rendered >= visible.length;
+  updateMoveSelection();
   status.textContent = `${rendered} of ${visible.length} assets` +
     (publishedAt ? ` · Updated ${publishedAt}` : "");
 }
 
 function filter() {
+  selected.clear();
   visible = assets.filter(a =>
     (!categorySelect.value || a.category === categorySelect.value) &&
     (!projectSelect.value || projectOf(a) === projectSelect.value)
@@ -264,7 +417,9 @@ async function initialize() {
     if (catalog.schema_version !== 1 || !Array.isArray(catalog.assets)) {
       throw new Error("Invalid catalog");
     }
-    assets = catalog.assets.filter(validAsset).sort((a, b) =>
+    assets = catalog.assets.filter(asset =>
+      validAsset(asset) && asset.workspace_archived !== true
+    ).sort((a, b) =>
       String(b.updated || "").localeCompare(String(a.updated || "")) ||
       a.path.localeCompare(b.path)
     );

@@ -144,3 +144,28 @@
 @media (pointer: coarse) {
   #gallery-view .theme-search { min-height: 44px; }
 }
+
+.gallery-move-tools:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+  margin: 1rem 0;
+}
+.gallery-move-tools label {
+  display: grid;
+  gap: .3rem;
+}
+#gallery-move-status {
+  flex-basis: 100%;
+  margin: 0;
+}
+.gallery-selection-label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.gallery-selection-label input {
+  width: auto;
+  accent-color: currentColor;
+}
