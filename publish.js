@@ -901,12 +901,18 @@ function chosenPlaylist() {
 function refreshPlaylistChoices(preferred = "") {
   const channel = youtubeCatalog?.channels.find((item) => item.id === youtubeChannel.value);
   youtubePlaylist.replaceChildren(new Option("Choose a playlist", ""));
-  for (const playlist of channel?.playlists || []) {
+  const automationIds = new Set([
+    ...Object.values(DEFAULT_PLAYLISTS),
+    "PLe1fPK7uhpZ4", // Flicker in wander
+  ]);
+  const availablePlaylists = (channel?.playlists || [])
+    .filter(playlist => channel.id === DEFAULT_CHANNEL && automationIds.has(playlist.id));
+  for (const playlist of availablePlaylists) {
     youtubePlaylist.add(new Option(playlist.title, playlist.id));
   }
   const model = $("#publishing-preset").value === "sft_lm_review" ? "sft_lm" : "turbo";
   const requested = preferred || (channel?.id === DEFAULT_CHANNEL ? DEFAULT_PLAYLISTS[model] : "");
-  youtubePlaylist.value = channel?.playlists.some((item) => item.id === requested) ? requested : "";
+  youtubePlaylist.value = availablePlaylists.some((item) => item.id === requested) ? requested : "";
   updateDestinationNotice();
   updateSequentialSummary();
 }
