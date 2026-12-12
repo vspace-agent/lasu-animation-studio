@@ -262,7 +262,8 @@ function card(asset) {
       else selected.delete(asset.path);
       updateMoveSelection();
     });
-    label.append(input, document.createTextNode("Select for move"));
+    input.setAttribute("aria-label", "Select for move");
+    label.append(input);
     details.append(label);
   }
   details.append(title, meta, filename, button);

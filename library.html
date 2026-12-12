@@ -7,7 +7,7 @@
   <title>Lasu 🦩 · Visual Library</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./library.css">
-<link rel="stylesheet" href="./gallery.css?v=db1392c2334fde76">
+<link rel="stylesheet" href="./gallery.css?v=ea15a0448386dd10">
 </head>
 <body>
   <div class="background" aria-hidden="true"></div>
@@ -28,14 +28,12 @@
       <h2>Mushroom House Visual Library</h2>
       <p>Explore and download original visual assets from Lasu's public library.</p>
       <div class="gallery-filters">
-        <label>Category
-          <select id="gallery-category"></select>
-        </label>
+        <select id="gallery-category" aria-label="Category"></select>
         <div class="gallery-project-field">
-          <label for="gallery-project-search">Project</label>
+          
           <div id="gallery-project-picker" class="theme-picker">
             <input id="gallery-project-search" class="theme-search" type="search"
-              placeholder="All projects — search…" autocomplete="off" disabled
+              aria-label="Project" placeholder="All projects — search…" autocomplete="off" disabled
               role="combobox" aria-autocomplete="list" aria-expanded="false"
               aria-controls="gallery-project-results">
             <div id="gallery-project-results" class="theme-results" role="listbox"
@@ -47,9 +45,7 @@
       <div id="gallery-move-tools" class="gallery-move-tools" hidden>
       <button id="gallery-select-all" type="button">Select visible files</button>
       <button id="gallery-clear-selection" type="button">Clear selection</button>
-      <label>Move to project
-        <select id="gallery-move-destination"></select>
-      </label>
+      <select id="gallery-move-destination" aria-label="Move to project"></select>
       <button id="gallery-move-selected" type="button" disabled>Move Selected (0)</button>
       <p id="gallery-move-status" role="status" aria-live="polite"></p>
     </div>
@@ -59,7 +55,7 @@
     </section>
 </main>
   <footer>Made in Mushroom House 🍄 Studio</footer>
-<script src="./gallery.js?v=50216d2c8df509c5"></script>
+<script src="./gallery.js?v=3fa374eeec76f7b6"></script>
 
 </body>
 </html>
