@@ -391,8 +391,7 @@ for (const selector of ["#batch-format", "#project-select", "#new-project"]) {
 const LASU_BATCH_STATE_KEY = "lasu-sequential-batch-v1";
 const BATCH_GROUP_SIZE = 5;
 const batchJobsURL = API_URL.slice(0, -"/animate".length) + "/jobs";
-let batchPollTimer = null;
-let batchPolling = false;
+let batchChecking = false;
 let batchStorageBlocked = false;
 const batchBusyRecoveries = new Set();
 
@@ -490,9 +489,36 @@ async function batchMigrateLegacy() {
 
 
 async function batchRenderRecoveries() {
-  // Receipts remain in IndexedDB for later investigation, not as UI controls.
-  batchRecoveryPanel.hidden = true;
+  const records = (await batchListRecoveries()).filter(record =>
+    ["submitting", "accepted", "acknowledging", "unconfirmed"].includes(record.stage));
   batchRecoveryPanel.replaceChildren();
+  batchRecoveryPanel.hidden = !records.length;
+  for (const record of records) {
+    const row = document.createElement("div");
+    const label = document.createElement("p");
+    label.textContent = `${record.project}: ${record.summary || record.stage}` +
+      (record.error ? ` · ${record.error}` : "");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Check progress";
+    button.disabled = batchChecking || batchBusyRecoveries.has(record.submission);
+    button.addEventListener("click", async () => {
+      if (!deviceToken) {
+        batchMessage("Pair this device to check cloud status.");
+        return;
+      }
+      button.disabled = true;
+      try {
+        await batchCheckJobs(record.submission);
+      } catch (error) {
+        batchMessage(`Cloud status unavailable: ${error.message}`);
+      } finally {
+        await batchRenderRecoveries();
+      }
+    });
+    row.append(label, button);
+    batchRecoveryPanel.append(row);
+  }
 }
 
 async function batchRunRecovery(id, action) {
@@ -607,19 +633,22 @@ async function batchCompactSubmission(id) {
   await batchPutRecovery(record);
 }
 
-async function batchPollJobs() {
-  if (!batchInitialized || !batchDraftReady || batchPolling || !deviceToken) return;
-  batchPolling = true;
+async function batchCheckJobs(submission) {
+  if (!batchInitialized || !batchDraftReady || batchChecking || !deviceToken) return;
+  batchChecking = true;
   try {
     const records = await batchListRecoveries();
     for (const entry of records) {
+      if (entry.submission !== submission) continue;
       if (!["accepted", "acknowledging", "unconfirmed"].includes(entry.stage)) continue;
       await batchRunRecovery(entry.submission, async record => {
+        const checkedJobs = new Map();
         if (record.stage === "unconfirmed") {
           for (const group of record.groups || []) {
             if (!group.attempted || record.jobs.some(job => job.id === group.id)) continue;
             try {
               const job = await batchVerifyGroup(record, group);
+              if (job) checkedJobs.set(group.id, job);
               if (job?.submission_accepted) {
                 group.outcome = "accepted";
                 delete group.error;
@@ -634,11 +663,17 @@ async function batchPollJobs() {
 
         if (["accepted", "unconfirmed"].includes(record.stage) && record.jobs.length) {
           const jobs = await Promise.all(record.jobs.map(async job => {
+            if (checkedJobs.has(job.id)) return checkedJobs.get(job.id);
             const response = await fetch(`${batchJobsURL}/${job.id}`, {
               headers: batchCloudHeaders(), cache: "no-store"
             });
             if (!response.ok) throw new Error(`Status unavailable (${response.status}).`);
-            return response.json();
+            const status = await response.json();
+            if (status.id !== job.id || status.project !== record.project ||
+                status.total !== job.count || status.submission_accepted !== true) {
+              throw new Error("Cloud job identity or acceptance mismatch.");
+            }
+            return status;
           }));
           const completed = jobs.reduce((n, job) => n + Number(job.completed || 0), 0);
           const failed = jobs.flatMap(job => job.results || []).filter(s => s === "failed").length;
@@ -652,9 +687,11 @@ async function batchPollJobs() {
             record.stage = "acknowledging";
           }
           await batchPutRecovery(record);
+          batchMessage(`${record.project}: ${record.summary}`);
         }
 
         if (record.stage === "acknowledging") {
+          batchMessage(`${record.project}: Checked jobs finished · ${record.summary || "Terminal results recorded"} · confirming cloud cleanup.`);
           for (const job of record.jobs) {
             if (job.acknowledged) continue;
             const response = await fetch(`${batchJobsURL}/${job.id}/ack`, {
@@ -675,23 +712,18 @@ async function batchPollJobs() {
           delete record.items;
           delete record.error;
           await batchPutRecovery(record);
-          batchMessage(`${record.project}: ${record.summary || "Processing finished"}.`);
+          batchMessage(`${record.project}: ${record.summary || "Processing finished"} · cleanup confirmed` +
+            (unresolved ? " · some submissions remain unconfirmed." : "."));
           await refreshProjects();
         }
       });
     }
   } finally {
-    batchPolling = false;
+    batchChecking = false;
   }
 }
 
-function batchStartPolling() {
-  if (batchPollTimer) clearInterval(batchPollTimer);
-  const poll = () => batchPollJobs().catch(error =>
-    batchMessage(`Cloud recovery status unavailable: ${error.message}`));
-  batchPollTimer = setInterval(poll, 5000);
-  poll();
-}
+
 
 batchSaveButton.addEventListener("click", async () => {
   if (batchSaving || batchClearing || batchLoading || !batchDraftReady ||
@@ -761,6 +793,7 @@ batchSaveButton.addEventListener("click", async () => {
     await batchDispatchSubmission(record.submission);
   } finally {
     await batchCompactSubmission(record.submission);
+    await batchRenderRecoveries();
   }
 });
 
@@ -828,7 +861,6 @@ async function batchInitialize() {
     batchInitialized = true;
     await batchRestoreDraft();
     await batchRenderRecoveries();
-    batchStartPolling();
   } catch (error) {
     batchInitialized = false;
     batchMessage(`Local storage initialization failed: ${error.message}`);

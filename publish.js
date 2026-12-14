@@ -12,7 +12,6 @@ const reviewButton = $("#review-manifest");
 const submitButton = $("#submit-production");
 let reviewedManifestJSON = null;
 let activeProductionID = localStorage.getItem("lasu-active-automation") || "";
-let automationTimer = null;
 let destinationActionBusy = false;
 let destinationProductionID = "";
 const cleanupAttempts = new Set();
@@ -155,14 +154,20 @@ async function submitShortProduction() {
     localStorage.setItem(`lasu-short-preferences-${id}`, JSON.stringify(preferences));
     activeProductionID = id;
     localStorage.setItem("lasu-active-automation", id);
-    clearTimeout(automationTimer);
+    await storeRecovery({id, state: "unconfirmed", createdAt: new Date().toISOString()});
+    await renderRecoveries();
     const render = await fetch(`${API}/publishing/productions/${id}/render`, {
       method: "POST", headers: headers()
     });
     if (!render.ok) {
       throw new Error(`Render dispatch unconfirmed. Saved production: ${id}`);
     }
-    await monitorProduction();
+    const dispatchResult = await render.json();
+    const confirmed = productionDispatchConfirmed(dispatchResult, "render");
+    await storeRecovery({id, state: confirmed ? "accepted" : "unconfirmed",
+      createdAt: new Date().toISOString()});
+    await renderRecoveries();
+    reportProductionAccepted(id, confirmed);
   } catch (error) {
     setStatus(error.message);
   } finally {
@@ -204,8 +209,8 @@ async function renderRecoveries() {
         retry.disabled = true;
         reviewButton.disabled = true;
         try {
-          await acceptRecovery(record);
-          await monitorProduction();
+          const result = await acceptRecovery(record);
+          reportProductionAccepted(record.id, productionDispatchConfirmed(result, "automation"));
         } catch (error) {
           setStatus(error.message + " — Original submission retained.");
         } finally {
@@ -269,7 +274,9 @@ async function acceptRecovery(record) {
   if (result.submission_id !== record.id) {
     throw new Error("Cloud submission identity could not be confirmed.");
   }
-  await storeRecovery({...record, state: "accepted"});
+  const stage = record.payload.render_only ? "render" : "automation";
+  await storeRecovery({...record, state:
+    productionDispatchConfirmed(result, stage) ? "accepted" : "unconfirmed"});
   activeProductionID = record.id;
   localStorage.setItem("lasu-active-automation", record.id);
   await renderRecoveries();
@@ -2333,7 +2340,6 @@ reviewButton.addEventListener("click", async () => {
   const submittedVersion = visualLoadVersion;
   const submittedEditVersion = compositionEditVersion;
 
-  clearTimeout(automationTimer);
   activeProductionID = "";
   taskPanel.hidden = false;
   taskPanel.open = true;
@@ -2372,7 +2378,7 @@ reviewButton.addEventListener("click", async () => {
         }
       }
     }
-    await monitorProduction();
+    reportProductionAccepted(activeProductionID, productionDispatchConfirmed(result, "automation"));
   } catch (error) {
     reportSubmissionError(error, "Starting automation", null, null);
     setStatus(error.message + " — This production is retained for recovery; other productions remain available.");
@@ -2403,7 +2409,10 @@ async function initialize() {
     recoveryReady = true;
     reviewButton.disabled = !publicationReady();
     if (activeProductionID) {
-      await monitorProduction();
+      taskPanel.hidden = false;
+      taskPanel.open = true;
+      updateTaskReport("Saved production", "Check cloud status to retrieve the current result.");
+      setStatus("Saved production available for manual status checking.");
     } else {
       setStatus("");
     }
@@ -2557,9 +2566,34 @@ updateRefinerIntensitySettings();
 
 
 
+function productionDispatchConfirmed(result, stage) {
+  return ["dispatched", "queued", "running", "completed"].includes(result?.[stage]) ||
+    result?.completed === true;
+}
+
+function reportProductionAccepted(id, confirmed) {
+  taskPanel.hidden = false;
+  taskPanel.open = true;
+  if (confirmed) {
+    updateTaskReport("Accepted", `Production ${id} accepted. Check cloud status for progress.`);
+    setStatus("Production accepted. Progress is checked on demand.");
+  } else {
+    updateTaskReport("Dispatch unconfirmed", `Production ${id} retained. Check cloud status before taking further action.`);
+    setStatus("Submission retained; execution not yet confirmed.");
+  }
+}
+
+$("#check-production-progress").addEventListener("click", async () => {
+  if (automationStatusBusy) return;
+  if (!activeProductionID) {
+    setStatus("Select a saved production from Previous productions.");
+    return;
+  }
+  await monitorProduction();
+});
+
 async function monitorProduction() {
   if (!/^[0-9a-f]{32}$/.test(activeProductionID) || automationStatusBusy) return;
-  clearTimeout(automationTimer);
   automationStatusBusy = true;
   const monitoredID = activeProductionID;
   taskPanel.hidden = false;
@@ -2572,7 +2606,6 @@ async function monitorProduction() {
     if (!response.ok) throw new Error(`Cloud status unavailable: ${response.status}`);
     const data = await response.json();
     if (activeProductionID !== monitoredID) {
-      automationTimer = setTimeout(monitorProduction, 1000);
       return;
     }
 
@@ -2596,7 +2629,6 @@ async function monitorProduction() {
       }
       await acknowledgeProduction(monitoredID);
       if (activeProductionID !== monitoredID) {
-        automationTimer = setTimeout(monitorProduction, 1000);
         return;
       }
       if (localStorage.getItem("lasu-active-automation") === monitoredID) {
@@ -2620,7 +2652,6 @@ async function monitorProduction() {
 
       await acknowledgeProduction(monitoredID);
       if (activeProductionID !== monitoredID) {
-        automationTimer = setTimeout(monitorProduction, 1000);
         return;
       }
       if (localStorage.getItem("lasu-active-automation") === monitoredID) {
@@ -2648,7 +2679,7 @@ async function monitorProduction() {
       cleanup: ["Cleanup", "Publication verified. Removing temporary rendered media."],
       running: ["Running", "Cloud execution confirmed. Detailed progress is not available."],
       failed: ["Attention required", "This production failed. Its identity is retained for recovery."],
-      status_unavailable: ["Awaiting confirmation", "No current worker checkpoint is available. Monitoring will continue."]
+      status_unavailable: ["Awaiting confirmation", "No current worker checkpoint is available. Check cloud status again when needed."]
     };
 
     // Retain compatibility with the previous API during deployment.
@@ -2707,14 +2738,11 @@ async function monitorProduction() {
       setStatus(sequenceLabel + label + (percent === null ? "" : ` · ${percent.toFixed(1)}%`));
     }
 
-    automationTimer = setTimeout(monitorProduction, 15000);
   } catch (error) {
     if (activeProductionID !== monitoredID) {
-      automationTimer = setTimeout(monitorProduction, 1000);
       return;
     }
-    setStatus(error.message + " — Status monitoring will retry automatically.");
-    automationTimer = setTimeout(monitorProduction, 30000);
+    setStatus(error.message + " — Use Check cloud status when needed.");
   } finally {
     automationStatusBusy = false;
   }
@@ -2755,7 +2783,6 @@ async function showDestinationStage(data, id) {
           "Preparing automatic publication",
           "The cloud is dispatching the approved destinations."
         );
-        automationTimer = setTimeout(monitorProduction, 15000);
       }
       return true;
     }
@@ -2838,6 +2865,7 @@ async function showDestinationStage(data, id) {
       selection.source_cleanup === "pending" &&
       !cleanupAttempts.has(id) &&
       !destinationActionBusy) {
+    updateTaskReport("Publication finished", "Publication results recorded; confirming temporary video cleanup.");
     cleanupAttempts.add(id);
     destinationActionBusy = true;
     try {
@@ -2883,7 +2911,6 @@ async function showDestinationStage(data, id) {
     return true;
   }
 
-  automationTimer = setTimeout(monitorProduction, 5000);
   return true;
 }
 
@@ -2912,12 +2939,12 @@ $("#approve-destinations").addEventListener("click", async () => {
       caption: $("#instagram-caption").value,
       retain_video: $("#retain-rendered-video").checked
     });
+    $("#destination-status").textContent = "Destination request submitted. Check cloud status for confirmation.";
   } catch (error) {
     $("#destination-status").textContent = error.message;
   } finally {
     destinationActionBusy = false;
     $("#approve-destinations").disabled = false;
-    await monitorProduction();
   }
 });
 
@@ -2928,10 +2955,10 @@ $("#delete-rendered-video").addEventListener("click", async () => {
   destinationActionBusy = true;
   try {
     await destinationAction(destinationProductionID, "cleanup", {approved: true});
+    $("#destination-status").textContent = "Cleanup requested. Check cloud status for confirmation.";
   } catch (error) {
     $("#destination-status").textContent = error.message;
   } finally {
     destinationActionBusy = false;
-    await monitorProduction();
   }
 });
