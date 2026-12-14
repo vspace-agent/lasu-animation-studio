@@ -19,18 +19,28 @@
   const button = document.querySelector("#music-generate");
   const status = document.querySelector("#music-status");
 
-  let polling = null;
+  const JOB_KEY = "lasu-audio-last-job";
+  const progressButton = document.querySelector("#music-check-progress");
+  let acceptanceTimer = null;
+  let checking = false;
+  let lastJob = localStorage.getItem(JOB_KEY);
   let activeJob = null;
 
   function message(text) {
     status.textContent = text;
   }
 
-  function stopPolling() {
-    if (polling !== null) {
-      clearInterval(polling);
-      polling = null;
+  function cancelAcceptanceCheck() {
+    if (acceptanceTimer !== null) {
+      clearTimeout(acceptanceTimer);
+      acceptanceTimer = null;
     }
+  }
+
+  function rememberJob(id) {
+    lastJob = id;
+    localStorage.setItem(JOB_KEY, id);
+    progressButton.disabled = !authorized || checking || acceptanceTimer !== null;
   }
 
 
@@ -63,7 +73,7 @@
       const labels = {
         pending: "Waiting",
         submitting: "Submitting to Kaggle",
-        submitted: "Generating / awaiting Kaggle",
+        submitted: "Accepted by Kaggle / awaiting completion",
         collecting: "Collecting recordings",
         uncertain: "Awaiting submission verification",
       };
@@ -96,7 +106,7 @@
 
       status.style.whiteSpace = "pre-line";
       message(report + elapsed);
-      if (!running) stopPolling();
+      if (!running) cancelAcceptanceCheck();
       activeJob = running ? job.id : null;
       return;
     }
@@ -145,13 +155,13 @@
         : `${label}…`) + progressLabel + elapsed);
     } else if (job.state === "complete") {
       message(`Batch finished · ${job.generated_flacs || 0} audio files collected`);
-      stopPolling();
+      cancelAcceptanceCheck();
     } else if (job.state === "error" || job.state === "failed") {
       message(job.error || "The composition could not be completed.");
-      stopPolling();
+      cancelAcceptanceCheck();
     } else {
       message("Composer ready.");
-      stopPolling();
+      cancelAcceptanceCheck();
     }
 
     activeJob = running ? job.id : null;
@@ -159,7 +169,8 @@
 
   function lockWorkspace(reason) {
     authorized = false;
-    stopPolling();
+    cancelAcceptanceCheck();
+    progressButton.disabled = true;
     button.disabled = true;
     workspace.hidden = true;
     pairingPanel.hidden = false;
@@ -199,18 +210,29 @@
   }
 
   async function connectDevice() {
-    token = localStorage.getItem(DEVICE_KEY);
+    const nextToken = localStorage.getItem(DEVICE_KEY);
+    if (token !== nextToken) {
+      localStorage.removeItem(JOB_KEY);
+      lastJob = null;
+      activeJob = null;
+    }
+    token = nextToken;
     lockWorkspace(token ? "Verifying paired device…" : "Pair this device to use Audio Studio.");
 
     if (!token) return;
 
     try {
-      const job = await requestJSON(api("/api/music/status"));
+      await requestJSON(api("/api/music/device"));
       authorized = true;
       pairingPanel.hidden = true;
       workspace.hidden = false;
-      render(job);
-      if (activeJob) startPolling();
+      lastJob = localStorage.getItem(JOB_KEY);
+      activeJob = null;
+      button.disabled = false;
+      progressButton.disabled = !lastJob;
+      message(lastJob
+        ? "Previous batch available. Select Check progress for its current status."
+        : "Composer ready.");
     } catch (error) {
       lockWorkspace(error.message);
     }
@@ -253,21 +275,46 @@
     }
   });
 
-  async function refresh() {
+  async function checkProgress(acceptance = false) {
+    if (!authorized || !lastJob || checking || (!acceptance && acceptanceTimer !== null)) return;
+    const id = lastJob;
+    checking = true;
+    progressButton.disabled = true;
     try {
-      const job = await requestJSON(api("/api/music/status"));
+      const job = await requestJSON(
+        api("/api/music/jobs/" + encodeURIComponent(id))
+      );
+      if (id !== lastJob || !authorized) return;
       render(job);
+      const first = job.progress?.turns?.[0];
+      if (acceptance && ["accepted", "running"].includes(job.state)) {
+        const confirmed = first &&
+          ["submitted", "collecting", "complete"].includes(first.state);
+        if (!confirmed) {
+          message(status.textContent +
+            "\nKaggle acceptance not confirmed after the initial check. Use Check progress or investigate.");
+        }
+      }
     } catch (error) {
-      stopPolling();
-      button.disabled = true;
-      message(`Composer unavailable: ${error.message}`);
+      message(`Progress unavailable: ${error.message}. Use Check progress to try manually.`);
+    } finally {
+      checking = false;
+      progressButton.disabled = !authorized || !lastJob || acceptanceTimer !== null;
     }
   }
 
-  function startPolling() {
-    stopPolling();
-    polling = setInterval(refresh, 3000);
+  function scheduleAcceptanceCheck(submittedAt = Date.now()) {
+    cancelAcceptanceCheck();
+    acceptanceTimer = setTimeout(() => {
+      acceptanceTimer = null;
+      void checkProgress(true);
+    }, Math.max(0, 10000 - (Date.now() - submittedAt)));
+    progressButton.disabled = true;
   }
+
+  progressButton.addEventListener("click", () => {
+    void checkProgress();
+  });
 
   const pipelineChoice = document.getElementById("music-pipeline-choice");
   const pipelineSummary = document.getElementById("music-pipeline-summary");
@@ -281,7 +328,7 @@
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!authorized || submitting || activeJob) return;
+    if (!authorized || submitting || activeJob || checking) return;
     let compositions;
     let batchTheme;
     try {
@@ -295,9 +342,10 @@
       return;
     }
 
+    const submittedAt = Date.now();
     submitting = true;
     button.disabled = true;
-    stopPolling();
+    cancelAcceptanceCheck();
     message("Sending your composition to Kaggle…");
 
     try {
@@ -317,13 +365,21 @@
         }
       );
       submitting = false;
+      rememberJob(job.id);
       render(job);
-      if (activeJob) startPolling();
+      scheduleAcceptanceCheck(submittedAt);
     } catch (error) {
       submitting = false;
+      button.disabled = !authorized;
+      const conflict = error.message.match(
+        /composition batch is already active: (studio_batch_[A-Za-z0-9_]+)/
+      );
+      if (conflict) {
+        rememberJob(conflict[1]);
+        activeJob = conflict[1];
+        button.disabled = true;
+      }
       message(`Could not start composition: ${error.message}`);
-      await refresh();
-      if (activeJob) startPolling();
     }
   });
 

@@ -14,7 +14,7 @@ a{color:#315e49} footer{margin-top:40px;border-top:1px solid #ccc;padding-top:20
 <body>
 <main>
 <h1>Mushroom House Studio — Privacy Policy</h1>
-<p>Effective: November 29, 2026</p>
+<p>Effective: December 14, 2026</p>
 <p>Mushroom House Studio operates Lasu Animation Studio and private
 Google account automation tools for authorized Studio operators.</p>
 
@@ -26,10 +26,16 @@ to selected playlists.</p>
 <p>The Studio's separate local Gmail automation uses authorized Gmail
 account access for operator-directed mailbox workflows. Gmail
 authorization is separate from Lasu's YouTube publishing workflow.</p>
+<p>Lasu Audio Studio uses a separate Gmail send-only authorization
+to send batch completion notifications to the authorized Studio
+operator. These notifications contain workflow identifiers, status
+and recording counts. This authorization does not permit reading
+the operator's mailbox.</p>
 
 <h2>Storage and protection</h2>
 <p>YouTube OAuth credentials are stored in Google Cloud Secret Manager.
 Local Gmail OAuth credentials are stored in macOS Keychain.
+Audio Studio notification OAuth credentials are stored in Google Cloud Secret Manager.
 Lasu stores production files, publication identifiers and workflow
 records in Google Cloud Storage. Device authorization tokens and
 workflow preferences may be stored in browser local storage.</p>
