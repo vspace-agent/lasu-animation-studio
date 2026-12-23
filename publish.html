@@ -12,7 +12,7 @@
   <script src="./short-waveform.js?v=ef05b1e840e85e96" defer></script>
   <script src="./short-audio.js?v=3dbee7a1ba3f36d7" defer></script>
   <script src="./short-direct.js?v=ce89e662347fedd9" defer></script>
-  <script src="./publish.js?v=3b5029c53179a40c" defer></script>
+  <script src="./publish.js?v=55d9264d4075cc20" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -65,13 +65,8 @@
       <select id="audio-batch" disabled><option value="">Loading batches…</option></select>
       <div class="audio-control-row">
         <div class="audio-automation-control">
-          <label class="audio-control-label" for="publishing-preset">Automation</label>
-      <select id="publishing-preset">
-        <option value="turbo_long_listen">Automation · Turbo long listen</option>
-          <option value="sft_lm_review">SFT+LM</option>
-        <option value="both">Both · Sequential publication</option>
-        <option value="short">Short</option>
-      </select>
+          <label class="audio-control-label" for="youtube-playlist">Playlist</label>
+          <select id="youtube-playlist"></select>
         </div>
       <section id="jazz-refiner" aria-label="Refiner">
         <label class="audio-control-label" for="jazz-refiner-preset">Refiner</label>
@@ -261,8 +256,8 @@
 
     <details class="panel compact-youtube-settings">
       <summary>YouTube settings · <span id="youtube-destination-summary">Choose destination</span></summary>
-      <label>YouTube channel <select id="youtube-channel"></select></label>
-      <label>Playlist <select id="youtube-playlist"></select></label>
+      
+      
       <p id="publication-destination" role="status"></p>
       <p id="sequential-publication-summary" hidden></p>
       <label><span id="publication-title-label">Video title</span> <input id="video-title" type="text" maxlength="100" autocomplete="off" placeholder="Optional · batch theme + refinement by default"></label>

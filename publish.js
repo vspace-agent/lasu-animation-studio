@@ -77,7 +77,7 @@ function shortPublicationReady() {
     (!selection.refinement || shortAudio.refinedBlob);
   return Boolean(audioReady && orderedVisualUnits().length &&
     title.length >= 1 && title.length <= 100 &&
-    youtubeChannel.value === DEFAULT_CHANNEL && youtubePlaylist.value &&
+    DEFAULT_CHANNEL === DEFAULT_CHANNEL && youtubePlaylist.value &&
     (youtube || instagram) &&
     (!instagram || $("#short-instagram-account").value));
 }
@@ -112,73 +112,11 @@ async function prepareDirectShort() {
     `1:1 · ${soundtrack.duration.toFixed(2)} s · ${timeline.clips.length} playback units.`;
 }
 
-async function submitShortProduction() {
-  if (!publicationReady()) return;
-  submissionInProgress = true;
-  reviewButton.disabled = true;
-  try {
-    setStatus("Calculating automatic Short timeline…");
-    await prepareDirectShort();
-    const preferences = {
-      youtube: $("#short-destination-youtube").checked,
-      instagram: $("#short-destination-instagram").checked,
-      account: $("#short-instagram-account").value,
-      caption: $("#short-video-caption").value,
-      retain_video: $("#short-retain-rendered-video").checked
-    };
-    const manifest = {
-      destination_approval: {...preferences, approved: true},
-      timeline: structuredClone(shortCompositionDraft.timeline),
-      publication: {
-        title: $("#short-video-title").value.trim(),
-        description: preferences.caption,
-        playlist_id: youtubePlaylist.value,
-        visibility: "public"
-      }
-    };
-    const form = new FormData();
-    form.append("manifest", JSON.stringify(manifest));
-    form.append("soundtrack", approvedShortSoundtrack.blob, "soundtrack.wav");
-    taskPanel.hidden = false;
-    taskPanel.open = true;
-    updateTaskReport("Preparing Short", "Saving the approved square timeline and exact soundtrack.");
-    const response = await fetch(`${API}/publishing/short-productions`, {
-      method: "POST", headers: headers(), body: form
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.detail || "Short submission failed.");
-    if (!/^[0-9a-f]{32}$/.test(result.submission_id)) {
-      throw new Error("Invalid production identity returned.");
-    }
-    const id = result.submission_id;
-    localStorage.setItem(`lasu-short-preferences-${id}`, JSON.stringify(preferences));
-    activeProductionID = id;
-    localStorage.setItem("lasu-active-automation", id);
-    await storeRecovery({id, state: "unconfirmed", createdAt: new Date().toISOString()});
-    await renderRecoveries();
-    const render = await fetch(`${API}/publishing/productions/${id}/render`, {
-      method: "POST", headers: headers()
-    });
-    if (!render.ok) {
-      throw new Error(`Render dispatch unconfirmed. Saved production: ${id}`);
-    }
-    const dispatchResult = await render.json();
-    const confirmed = productionDispatchConfirmed(dispatchResult, "render");
-    await storeRecovery({id, state: confirmed ? "accepted" : "unconfirmed",
-      createdAt: new Date().toISOString()});
-    await renderRecoveries();
-    reportProductionAccepted(id, confirmed);
-  } catch (error) {
-    setStatus(error.message);
-  } finally {
-    submissionInProgress = false;
-    reviewButton.disabled = !publicationReady();
-  }
-}
+
 
 function publicationReady() {
   return recoveryReady && !submissionInProgress &&
-    (shortMode() ? shortPublicationReady() : audioSelectionReady());
+    Boolean(chosenPlaylist()) && audioSelectionReady();
 }
 
 async function acknowledgeProduction(id) {
@@ -199,7 +137,7 @@ async function renderRecoveries() {
       " · " + record.state;
     row.append(label);
 
-    if (record.payload && ["unconfirmed", "accepted"].includes(record.state)) {
+    if (retainedTurboRecovery(record) && ["unconfirmed", "accepted"].includes(record.state)) {
       const retry = document.createElement("button");
       retry.type = "button";
       retry.textContent = "Resume same submission";
@@ -260,7 +198,33 @@ async function renderRecoveries() {
   $("#publication-history").hidden = !panel.childElementCount;
 }
 
+function retainedTurboRecovery(record) {
+  const payload = record?.payload;
+  const manifest = payload?.manifest;
+  const batches = manifest?.audio?.batches;
+  const publication = manifest?.publication;
+  return Boolean(
+    payload &&
+    [undefined, null, "turbo_long_listen"].includes(payload.mode) &&
+    !("manifests" in payload) &&
+    payload.render_only !== true &&
+    [2, 3].includes(manifest?.schema_version) &&
+    Array.isArray(batches) &&
+    batches.length &&
+    batches.every(batch => batch.route === "turbo") &&
+    publication?.channel_id === DEFAULT_CHANNEL &&
+    [
+      "PLM6FxJNIFPis",
+      "PLbrELMMTlxxM",
+      "PLe1fPK7uhpZ4"
+    ].includes(publication?.playlist_id)
+  );
+}
+
 async function acceptRecovery(record) {
+  if (!retainedTurboRecovery(record)) {
+    throw new Error("This publishing route has been retired. Check its historical cloud status instead.");
+  }
   const response = await fetch(`${API}/publishing/recoverable-productions`, {
     method: "POST",
     headers: {...headers(), "Content-Type": "application/json"},
@@ -274,7 +238,7 @@ async function acceptRecovery(record) {
   if (result.submission_id !== record.id) {
     throw new Error("Cloud submission identity could not be confirmed.");
   }
-  const stage = record.payload.render_only ? "render" : "automation";
+  const stage = "automation";
   await storeRecovery({...record, state:
     productionDispatchConfirmed(result, stage) ? "accepted" : "unconfirmed"});
   activeProductionID = record.id;
@@ -291,9 +255,9 @@ function invalidateReview() {
 }
 
 const reviewInputIds = new Set([
-  "audio-batch", "visual-project", "publishing-preset",
+  "audio-batch", "visual-project",
   "jazz-refiner-preset", "video-title", "video-description",
-  "youtube-channel", "youtube-playlist"
+  "youtube-playlist"
 ]);
 
 for (const eventName of ["input", "change"]) {
@@ -368,55 +332,7 @@ copyErrorButton.addEventListener("click", async () => {
 });
 
 // XMLHttpRequest reports actual request-body bytes; server-side validation has no percentage API.
-function submitReviewedManifest(snapshot, onUploadProgress, onStage) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API}/publishing/productions`);
-    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-    xhr.setRequestHeader("Content-Type", "application/json");
-    xhr.timeout = 120000;
 
-    xhr.upload.addEventListener("progress", (event) => {
-      if (event.lengthComputable && event.total > 0) {
-        onUploadProgress(100 * event.loaded / event.total);
-      }
-    });
-    xhr.upload.addEventListener("load", () => {
-      onStage("Verifying", "Request uploaded. Checking selected cloud assets and saving the manifest.");
-    });
-    xhr.addEventListener("load", () => {
-      let payload;
-      try {
-        payload = JSON.parse(xhr.responseText);
-      } catch (_) {
-        const error = new Error(`Unexpected API response (HTTP ${xhr.status}).`);
-        error.httpStatus = xhr.status;
-        error.serverDetail = xhr.responseText.slice(0, 1500);
-        reject(error);
-        return;
-      }
-      if (xhr.status < 200 || xhr.status >= 300) {
-        const detail = payload.detail ?? payload;
-        const error = new Error(
-          typeof detail === "string" ? detail : `Cloud submission failed (HTTP ${xhr.status}).`
-        );
-        error.httpStatus = xhr.status;
-        error.serverDetail = detail;
-        reject(error);
-        return;
-      }
-      resolve(payload);
-    });
-    for (const [eventName, message] of [
-      ["error", "Network error while contacting the production API."],
-      ["timeout", "The production API did not respond in time."],
-      ["abort", "Cloud submission was interrupted."],
-    ]) {
-      xhr.addEventListener(eventName, () => reject(new Error(message)));
-    }
-    xhr.send(snapshot);
-  });
-}
 
 const status = $("#publish-status");
 let batches = [];
@@ -493,11 +409,11 @@ function syncCompositionActions() {}
 
 function editorSnapshot() {
   return {
-    mode: $("#publishing-preset").value,
+    mode: "turbo_long_listen",
     audio_batch: batchSelect.value,
     jazz_refiner: $("#jazz-refiner-preset").value,
     refinement_intensities: selectedRefinerIntensities(),
-    channel: youtubeChannel.value,
+    channel: DEFAULT_CHANNEL,
     playlist: youtubePlaylist.value,
     title: $("#video-title").value,
     description: $("#video-description").value,
@@ -552,7 +468,7 @@ function restoreEditorFields(editor) {
   }
   updateRefinerIntensitySettings();
   if (!shortMode()) renderAudio();
-  select("#youtube-channel", editor.channel);
+  // Publication channel is fixed by DEFAULT_CHANNEL.
   refreshPlaylistChoices(editor.playlist);
   select("#youtube-playlist", editor.playlist);
   $("#video-title").value = editor.title;
@@ -731,23 +647,23 @@ function publicationSourceWarnings() {
 
 // Public destination options are verified metadata; uploading additionally requires matching channel OAuth.
 let youtubeCatalog = null;
-const youtubeChannel = $("#youtube-channel");
+
 const youtubePlaylist = $("#youtube-playlist");
 const DEFAULT_CHANNEL = "UCLgSpraIniX8rbDhGYWHIMA";
 const DEFAULT_PLAYLISTS = {
   turbo: "PLM6FxJNIFPis",
-  sft_lm: "PLbrELMMTlxxM",
 };
 function chosenPlaylist() {
   return youtubeCatalog?.channels
-    .find((channel) => channel.id === youtubeChannel.value)?.playlists
+    .find((channel) => channel.id === DEFAULT_CHANNEL)?.playlists
     .find((playlist) => playlist.id === youtubePlaylist.value);
 }
 function refreshPlaylistChoices(preferred = "") {
-  const channel = youtubeCatalog?.channels.find((item) => item.id === youtubeChannel.value);
+  const channel = youtubeCatalog?.channels.find((item) => item.id === DEFAULT_CHANNEL);
   youtubePlaylist.replaceChildren(new Option("Choose a playlist", ""));
   const automationIds = new Set([
-    ...Object.values(DEFAULT_PLAYLISTS),
+    DEFAULT_PLAYLISTS.turbo,
+    "PLbrELMMTlxxM", // Stories in Sound
     "PLe1fPK7uhpZ4", // Flicker in wander
   ]);
   const availablePlaylists = (channel?.playlists || [])
@@ -755,14 +671,13 @@ function refreshPlaylistChoices(preferred = "") {
   for (const playlist of availablePlaylists) {
     youtubePlaylist.add(new Option(playlist.title, playlist.id));
   }
-  const model = $("#publishing-preset").value === "sft_lm_review" ? "sft_lm" : "turbo";
-  const requested = preferred || (channel?.id === DEFAULT_CHANNEL ? DEFAULT_PLAYLISTS[model] : "");
+  const requested = preferred || DEFAULT_PLAYLISTS.turbo;
   youtubePlaylist.value = availablePlaylists.some((item) => item.id === requested) ? requested : "";
   updateDestinationNotice();
   updateSequentialSummary();
 }
 function updateDestinationNotice() {
-  const channel = youtubeCatalog?.channels.find((item) => item.id === youtubeChannel.value);
+  const channel = youtubeCatalog?.channels.find((item) => item.id === DEFAULT_CHANNEL);
   const playlist = chosenPlaylist();
   const supported = channel?.id === DEFAULT_CHANNEL;
   $("#youtube-destination-summary").textContent = [channel?.title, playlist?.title].filter(Boolean).join(" · ") || "Choose destination";
@@ -782,17 +697,8 @@ async function loadYoutubeDestinations() {
     throw new Error("Invalid YouTube destination catalog.");
   }
   youtubeCatalog = catalog;
-  youtubeChannel.replaceChildren(new Option("Choose a channel", ""));
-  for (const channel of catalog.channels) {
-    youtubeChannel.add(new Option(channel.title, channel.id));
-  }
-  youtubeChannel.value = DEFAULT_CHANNEL;
   refreshPlaylistChoices();
 }
-youtubeChannel.addEventListener("change", () => {
-  refreshPlaylistChoices();
-  invalidateReview();
-});
 youtubePlaylist.addEventListener("change", () => {
   updateDestinationNotice();
   invalidateReview();
@@ -802,7 +708,7 @@ let descriptionEdited = false;
 function refreshPublicationDescription(force = false) {
   invalidateReview();
   if (descriptionEdited && !force) return;
-  const sft = $("#publishing-preset").value === "sft_lm_review";
+  const sft = "turbo_long_listen" === "sft_lm_review";
   updateDestinationNotice();
   $("#video-description").value = generatePublicationDescription();
   const warnings = publicationSourceWarnings();
@@ -819,20 +725,17 @@ $("#regenerate-description").addEventListener("click", () => refreshPublicationD
 
 
 function bothMode() {
-  return $("#publishing-preset").value === "both";
+  return false;
 }
 
 function selectedModel() {
-  return $("#publishing-preset").value === "sft_lm_review"
-    ? "sft_lm" : "turbo";
+  return "turbo";
 }
 
-function selectedAudioBatches(route = bothMode() ? null : selectedModel()) {
+function selectedAudioBatches(route = "turbo") {
   return batches
     .filter(batch => themeKey(batch) === batchSelect.value)
-    .filter(batch => route
-      ? batch.route === route
-      : ["turbo", "sft_lm"].includes(batch.route))
+    .filter(batch => batch.route === "turbo")
     .map(batch => ({
       id: batch.id,
       route: batch.route,
@@ -861,10 +764,7 @@ function trackCount(route) {
 }
 
 function audioSelectionReady() {
-  if (shortMode()) return false;
-  return bothMode()
-    ? trackCount("turbo") >= 3 && trackCount("sft_lm") >= 3
-    : trackCount(selectedModel()) >= 3;
+  return trackCount("turbo") >= 3;
 }
 
 function selectedMoodLab() {
@@ -961,20 +861,7 @@ function defaultPlaylist(route) {
 }
 
 function updateSequentialSummary() {
-  const both = bothMode();
-  const summary = $("#sequential-publication-summary");
-
-  $("#publication-title-label").textContent = both
-    ? "Turbo video title" : "Video title";
-  youtubePlaylist.disabled = both;
-  summary.hidden = !both;
-
-  if (both) {
-    summary.textContent =
-      `1. Turbo → ${defaultPlaylist("turbo")?.title || "Default playlist unavailable"} · ` +
-      `2. SFT+LM → ${defaultPlaylist("sft_lm")?.title || "Default playlist unavailable"} · ` +
-      `SFT+LM title: ${refinementTitle(batchThemeTitle()) || "Choose a batch theme"}`;
-  }
+  youtubePlaylist.disabled = false;
 }
 
 function updateAudioCount() {
@@ -1905,7 +1792,7 @@ function previewManifest(model = selectedModel()) {
   const groupFade = 1.5;
   const playlist = bothMode() ? defaultPlaylist(model) : chosenPlaylist();
   if (!playlist) throw new Error("The verified YouTube playlist is unavailable.");
-  if (youtubeChannel.value !== DEFAULT_CHANNEL) {
+  if (DEFAULT_CHANNEL !== DEFAULT_CHANNEL) {
     throw new Error("Asopo zala is verified, but cloud publishing authorization is not connected yet.");
   }
   const title = refinementTitle(
@@ -1950,8 +1837,8 @@ function previewManifest(model = selectedModel()) {
       group_crossfade_seconds: groupFade,
     },
     publication: {
-      channel: youtubeCatalog?.channels.find((item) => item.id === youtubeChannel.value)?.title || "",
-      channel_id: youtubeChannel.value,
+      channel: youtubeCatalog?.channels.find((item) => item.id === DEFAULT_CHANNEL)?.title || "",
+      channel_id: DEFAULT_CHANNEL,
       playlist: playlist.title,
       playlist_id: playlist.id,
       title,
@@ -1970,7 +1857,7 @@ batchSelect.addEventListener("change", () => {
   invalidateReview();
 });
 function shortMode() {
-  return $("#publishing-preset").value === "short";
+  return false;
 }
 
 const shortAudio = new ShortAudioSelection();
@@ -2016,7 +1903,7 @@ $("#short-destination-instagram").addEventListener("change", () => {
 for (const id of [
   "short-video-title", "short-video-caption", "short-destination-youtube",
   "short-destination-instagram", "short-instagram-account",
-  "youtube-channel", "youtube-playlist"
+  "youtube-playlist"
 ]) {
   for (const event of ["input", "change"]) {
     document.getElementById(id).addEventListener(event, () => {
@@ -2056,15 +1943,7 @@ function syncShortMode() {
   }
 }
 
-$("#publishing-preset").addEventListener("change", () => {
-  syncShortMode();
-  if (shortMode()) return;
-  descriptionEdited = false;
-  if (youtubeChannel.value === DEFAULT_CHANNEL) refreshPlaylistChoices();
-  renderAudio();
-  $("#manifest-preview").textContent = "";
-  setStatus("Automation selection updated. Review the production manifest.");
-});
+
 projectSelect.addEventListener("change", async () => {
   activeComposition = null;
   compositionName.value = "";
@@ -2084,22 +1963,13 @@ projectSelect.addEventListener("change", async () => {
 });
 
 reviewButton.addEventListener("click", async () => {
-  if (shortMode()) {
-    await submitShortProduction();
-    return;
-  }
   if (!publicationReady()) return;
   submissionInProgress = true;
   reviewButton.disabled = true;
   try {
   let submission;
   try {
-    submission = bothMode()
-      ? {
-          mode: "both",
-          manifests: [previewManifest("turbo"), previewManifest("sft_lm")]
-        }
-      : {manifest: previewManifest()};
+    submission = {manifest: previewManifest("turbo")};
   } catch (error) {
     setStatus(error.message);
     return;
@@ -2121,6 +1991,7 @@ reviewButton.addEventListener("click", async () => {
         ...submission,
         submission_id: id,
         render_only: false,
+        approve_youtube_publish: true,
       }
     };
     await storeRecovery(record);
@@ -2447,7 +2318,7 @@ async function showDestinationStage(data, id) {
   $("#instagram-options").hidden =
     !data.instagram_duration_eligible && !selection?.instagram_selected;
 
-  $("#approve-destinations").hidden = Boolean(selection);
+  $("#approve-destinations").hidden = true;
   $("#delete-rendered-video").hidden =
     !selection?.cleanup_eligible ||
     !["pending", "retained"].includes(selection.source_cleanup);
@@ -2538,40 +2409,6 @@ async function showDestinationStage(data, id) {
 
   return true;
 }
-
-$("#approve-destinations").addEventListener("click", async () => {
-  if (destinationActionBusy || !destinationProductionID) return;
-
-  const id = destinationProductionID;
-  const youtube = $("#destination-youtube").checked;
-  const instagram = !$("#instagram-options").hidden &&
-    $("#destination-instagram").checked;
-
-  if (!youtube && !instagram) {
-    $("#destination-status").textContent = "Select at least one destination.";
-    return;
-  }
-
-  destinationActionBusy = true;
-  $("#approve-destinations").disabled = true;
-
-  try {
-    await destinationAction(id, "destinations", {
-      approved: true,
-      youtube,
-      instagram,
-      account: $("#instagram-account").value,
-      caption: $("#instagram-caption").value,
-      retain_video: $("#retain-rendered-video").checked
-    });
-    $("#destination-status").textContent = "Destination request submitted. Check cloud status for confirmation.";
-  } catch (error) {
-    $("#destination-status").textContent = error.message;
-  } finally {
-    destinationActionBusy = false;
-    $("#approve-destinations").disabled = false;
-  }
-});
 
 $("#delete-rendered-video").addEventListener("click", async () => {
   if (destinationActionBusy || !destinationProductionID) return;
