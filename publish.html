@@ -12,7 +12,7 @@
   <script src="./short-waveform.js?v=ef05b1e840e85e96" defer></script>
   <script src="./short-audio.js?v=3dbee7a1ba3f36d7" defer></script>
   <script src="./short-direct.js?v=ce89e662347fedd9" defer></script>
-  <script src="./publish.js?v=2b7233d669fbc773" defer></script>
+  <script src="./publish.js?v=3b5029c53179a40c" defer></script>
   <style>
     .library-cover-images {
       display: grid;
@@ -56,7 +56,6 @@
       <a href="./library.html">☁️ Library</a>
         <a href="./audio.html">🎵 Audio Studio</a>
       <a href="./publish.html" aria-current="page">🎬 Publish</a>
-      <a href="./compose/">🎞️ Compose</a>
     </nav>
     <p id="publish-auth" role="status" aria-live="polite">Checking private device access…</p>
 
@@ -227,10 +226,12 @@
       <div id="gif-visual-panel">
       
       
+<div hidden aria-hidden="true">
       <label class="visual-accessible-label" for="saved-visual-composition">Composition draft</label>
       <select id="saved-visual-composition" disabled>
         <option value="">Start fresh</option>
       </select>
+</div>
       <h3 id="visual-order-count" class="visual-accessible-label">0 GIF(s) selected · playback order</h3>
       
       <ol id="visual-order" class="publish-order-list" aria-live="polite"></ol>
@@ -239,6 +240,7 @@
         <summary>Add GIFs to composition</summary>
         <div id="visual-assets" class="publish-items" aria-live="polite"></div>
       </details>
+<div hidden aria-hidden="true">
       <label for="composition-name">Composition name</label>
       <input id="composition-name" type="text" maxlength="120" autocomplete="off" placeholder="Name your composition">
       <div class="composition-library-actions">
@@ -253,6 +255,7 @@
       <div id="visual-composer-stage" hidden>
         <button id="close-visual-composer" type="button">Close Composer tab</button>
       </div>
+</div>
       </div>
     </section>
 

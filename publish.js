@@ -489,15 +489,7 @@ const compositionName = $("#composition-name");
 let activeComposition = null;
 let compositionRecords = new Map();
 
-function syncCompositionActions() {
-  const active = activeComposition?.project === projectSelect.value;
-  const ready = !compositionBusy && !!projectSelect.value;
-  $("#save-gif-selection").disabled = !ready || !selectedGifPaths.length;
-  $("#update-composition").disabled = !ready || !active || !selectedGifPaths.length;
-  $("#rename-composition").disabled = !ready || !active;
-  $("#remove-composition").disabled = !ready || !active;
-  compositionName.disabled = compositionBusy;
-}
+function syncCompositionActions() {}
 
 function editorSnapshot() {
   return {
@@ -625,162 +617,8 @@ function publishingTimeline(timeline) {
   } : null;
 }
 
-async function refreshCompositionLibrary(project, version, selected = "") {
-  const result = await getJSON(`/publishing/composition-library?${new URLSearchParams({project})}`);
-  if (version !== visualLoadVersion || project !== projectSelect.value) return;
-  if (result.project !== project || !Array.isArray(result.compositions)) {
-    throw new Error("Invalid composition library response.");
-  }
-  compositionRecords = new Map();
-  compositionSelect.replaceChildren(new Option("Start fresh", ""));
-  for (const record of result.compositions) {
-    if (/^composition_(?:[0-9]{2,6}|[0-9a-f]{32})\.json$/.test(record.name)) {
-      compositionRecords.set(record.name, record);
-      compositionSelect.add(new Option(record.display_name, record.name));
-    }
-  }
-  compositionSelect.value = selected;
-  compositionSelect.disabled = false;
-  if (activeComposition?.project !== project || !compositionRecords.has(activeComposition?.name)) {
-    activeComposition = null;
-    compositionName.value = "";
-  }
-  syncCompositionActions();
-}
 
-async function mutateComposition(payload) {
-  const response = await fetch(`${API}/publishing/composition-library`, {
-    method: "POST",
-    headers: {...headers(), "Content-Type": "application/json"},
-    body: JSON.stringify(payload)
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.detail || "Composition operation failed.");
-  return result;
-}
 
-async function persistVisualComposition(draft, firstOnly) {
-  const response = await fetch(`${API}/publishing/compositions`, {
-    method: "POST",
-    headers: {...headers(), "Content-Type": "application/json"},
-    body: JSON.stringify({draft, first_only: firstOnly})
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.detail || "Composition save failed.");
-  if (!/^composition_[0-9]{2,6}\.json$/.test(result.name)) {
-    throw new Error("Invalid composition save response.");
-  }
-  return result;
-}
-
-compositionSelect.addEventListener("change", async () => {
-  const project = projectSelect.value;
-  const version = visualLoadVersion;
-  const editVersion = compositionEditVersion;
-  const name = compositionSelect.value;
-  const feedback = $("#gif-save-status");
-  activeComposition = null;
-  compositionName.value = "";
-  if (!name) {
-    gifIdentityNumbers.clear();
-    singleCyclePaths.clear();
-    collapsedGifGroups.clear();
-    applyVisualUnits([]);
-    clearCompositionAudio();
-    $("#short-video-title").value = "";
-    $("#short-video-caption").value = "";
-    $("#video-title").value = "";
-    $("#video-description").value = "";
-    feedback.textContent = "Fresh composition.";
-    syncCompositionActions();
-    return;
-  }
-  compositionBusy = true;
-  compositionSelect.disabled = true;
-  syncCompositionActions();
-  try {
-    const result = await getJSON(`/publishing/composition-library/${encodeURIComponent(name)}?${new URLSearchParams({project})}`);
-    if (version !== visualLoadVersion || project !== projectSelect.value) return;
-    if (editVersion !== compositionEditVersion) throw new Error("Visual selection changed while loading; reopen the composition.");
-    const draft = result.draft;
-    const available = new Set(visualAssets.map(asset => asset.path));
-    if (result.name !== name || draft?.project !== project ||
-        !Array.isArray(draft.gif_paths) || !draft.gif_paths.length ||
-        draft.gif_paths.some(path => !available.has(path))) {
-      throw new Error("Saved composition contains unavailable GIFs; current selection retained.");
-    }
-    if (![1, 2, 3].includes(draft.schema_version)) {
-      throw new Error("Unsupported saved composition version.");
-    }
-
-    if (draft.editor) {
-      $("#publishing-preset").value = draft.editor.mode;
-    } else {
-      $("#publishing-preset").value = draft.schema_version === 2 ? "short" : "turbo_long_listen";
-    }
-    syncShortMode();
-    clearCompositionAudio();
-
-    gifIdentityNumbers.clear();
-    for (const [path, number] of Object.entries(draft.gif_identities)) {
-      gifIdentityNumbers.set(path, number);
-    }
-    singleCyclePaths.clear();
-    collapsedGifGroups.clear();
-    applyVisualUnits(draft.visual_units);
-    visualCompositionDraft = publishingTimeline(draft.timeline);
-
-    const missing = draft.editor ? restoreEditorFields(draft.editor) : [];
-    if (!draft.editor) {
-      batchSelect.value = "";
-      closeThemeResults();
-      jazzPreset.value = "";
-      refinerIntensityValues.clear();
-      updateRefinerIntensitySettings();
-      if (!shortMode()) renderAudio();
-      $("#short-video-title").value = "";
-      $("#short-video-caption").value = "";
-      $("#video-title").value = "";
-      $("#video-description").value = "";
-    }
-    const restoredVersion = compositionEditVersion;
-    let audioWarning = "";
-    if (draft.short?.soundtrack_selection) {
-      feedback.textContent = "Restoring saved recording and trim…";
-      try {
-        await shortAudio.restoreSelection(draft.short.soundtrack_selection);
-      } catch (error) {
-        audioWarning = "Audio not restored: " + error.message;
-      }
-    }
-    if (version !== visualLoadVersion || project !== projectSelect.value) return;
-    if (restoredVersion !== compositionEditVersion) {
-      throw new Error("Selection changed while restoring; reopen the composition.");
-    }
-    activeComposition = {project, name, generation: result.generation};
-    compositionSelect.value = name;
-    compositionName.value = result.display_name;
-    composerStatus.textContent = "Saved visual playback restored.";
-    refreshDirectShort();
-    feedback.textContent = [
-      "Composition opened.",
-      !draft.editor ? "Legacy record: publication settings were not saved." : "",
-      draft.schema_version === 1 ? "No audio was saved in this legacy record." : "",
-      audioWarning,
-      missing.length ? "Unavailable settings: " + missing.join(", ") : ""
-    ].filter(Boolean).join(" ");
-    if (audioWarning || missing.length) activeComposition = null;
-  } catch (error) {
-    if (version === visualLoadVersion) {
-      compositionSelect.value = "";
-      feedback.textContent = error.message;
-    }
-  } finally {
-    compositionBusy = false;
-    if (version === visualLoadVersion) compositionSelect.disabled = false;
-    syncCompositionActions();
-  }
-});
 const singleCyclePaths = new Set();
 let composerWindow = null;
 let composerSelection = null;
@@ -1561,7 +1399,6 @@ function updateGifSelection() {
     `${visualAssets.length - selectedGifPaths.length} GIF(s) available to add`;
   renderGifOrder();
   syncCompositionActions();
-  composerButton.disabled = selectedGifPaths.length === 0;
   refreshDirectShort();
 }
 
@@ -1586,9 +1423,6 @@ async function loadVisuals() {
 
   // The first GIF composer accepts GIFs, not spritesheets or MP4s.
   visualAssets = result.assets.filter((asset) => asset.kind === "gif");
-  refreshCompositionLibrary(project, version).catch(error => {
-    if (version === visualLoadVersion) $("#gif-save-status").textContent = error.message;
-  });
 
   const summary = document.createElement("p");
   summary.className = "publish-available-count";
@@ -2129,69 +1963,6 @@ function previewManifest(model = selectedModel()) {
   };
 }
 
-async function runCompositionOperation(operation) {
-  if (compositionBusy || !projectSelect.value) return;
-  const project = projectSelect.value;
-  const version = visualLoadVersion;
-  const feedback = $("#gif-save-status");
-  const name = compositionName.value.trim();
-  const active = activeComposition;
-  if (operation !== "create" && active?.project !== project) return;
-  if (operation !== "remove" && !name) {
-    feedback.textContent = "Enter a composition name.";
-    compositionName.focus();
-    return;
-  }
-  if (operation === "remove" && !window.confirm(
-    `Remove "${compositionRecords.get(active.name)?.display_name || name}"? Source audio and GIFs will be retained.`
-  )) return;
-
-  let payload = {operation};
-  if (operation !== "create") {
-    payload = {...payload, project, name: active.name, generation: active.generation};
-  }
-  try {
-    if (operation === "create" || operation === "update") {
-      payload.draft = editableDraftSnapshot();
-    } else if (operation === "rename") {
-      payload.display_name = name;
-    }
-  } catch (error) {
-    feedback.textContent = error.message;
-    return;
-  }
-
-  compositionBusy = true;
-  compositionSelect.disabled = true;
-  syncCompositionActions();
-  feedback.textContent = "Saving composition library…";
-  try {
-    const result = await mutateComposition(payload);
-    if (version !== visualLoadVersion || project !== projectSelect.value) return;
-    if (operation === "remove") {
-      activeComposition = null;
-      compositionName.value = "";
-      await refreshCompositionLibrary(project, version);
-      feedback.textContent = "Composition removed. Current editor and source assets retained.";
-    } else {
-      activeComposition = {project, name: result.name, generation: result.generation};
-      compositionName.value = result.display_name;
-      await refreshCompositionLibrary(project, version, result.name);
-      feedback.textContent = operation === "rename" ? "Composition renamed." : "Composition saved.";
-    }
-  } catch (error) {
-    if (version === visualLoadVersion) feedback.textContent = error.message;
-  } finally {
-    compositionBusy = false;
-    if (version === visualLoadVersion) compositionSelect.disabled = false;
-    syncCompositionActions();
-  }
-}
-
-$("#save-gif-selection").addEventListener("click", () => runCompositionOperation("create"));
-$("#update-composition").addEventListener("click", () => runCompositionOperation("update"));
-$("#rename-composition").addEventListener("click", () => runCompositionOperation("rename"));
-$("#remove-composition").addEventListener("click", () => runCompositionOperation("remove"));
 
 batchSelect.addEventListener("change", () => {
   descriptionEdited = false;
@@ -2334,11 +2105,6 @@ reviewButton.addEventListener("click", async () => {
     return;
   }
 
-  const submittedVisual = (submission.manifest || submission.manifests[0]).visual;
-  const firstDraft = submittedVisual.kind === "gif"
-    ? visualDraftSnapshot(submittedVisual) : null;
-  const submittedVersion = visualLoadVersion;
-  const submittedEditVersion = compositionEditVersion;
 
   activeProductionID = "";
   taskPanel.hidden = false;
@@ -2355,29 +2121,11 @@ reviewButton.addEventListener("click", async () => {
         ...submission,
         submission_id: id,
         render_only: false,
-        approve_youtube_publish: true,
-        visual_composition: firstDraft
       }
     };
     await storeRecovery(record);
     await renderRecoveries();
     const result = await acceptRecovery(record);
-    if (firstDraft && result.visual_composition) {
-      const saved = result.visual_composition;
-      try {
-        if (saved.error) throw new Error(saved.error);
-        await refreshCompositionLibrary(firstDraft.project, submittedVersion,
-          saved.created && submittedEditVersion === compositionEditVersion
-            ? saved.name : compositionSelect.value);
-        if (saved.created && submittedVersion === visualLoadVersion) {
-          $("#gif-save-status").textContent = `First composition saved: ${saved.name}`;
-        }
-      } catch (error) {
-        if (submittedVersion === visualLoadVersion) {
-          $("#gif-save-status").textContent = `Publication accepted; ${error.message}`;
-        }
-      }
-    }
     reportProductionAccepted(activeProductionID, productionDispatchConfirmed(result, "automation"));
   } catch (error) {
     reportSubmissionError(error, "Starting automation", null, null);
@@ -2425,129 +2173,6 @@ async function initialize() {
 }
 initialize();
 
-// Compose shares the existing Publishing Studio asset selection and order.
-composerButton.addEventListener("click", async () => {
-  if (!selectedGifPaths.length || !projectSelect.value) return;
-
-  if (composerWindow && !composerWindow.closed) {
-    composerWindow.focus();
-    return;
-  }
-
-  composerSelection = currentComposeSelection();
-  composerSoundtrack = null;
-  composerReady = false;
-  composerLoadSent = false;
-  if (composerSelection.mode === "short" && !shortAudio.selection) {
-    composerSelection = null;
-    composerStatus.textContent = "Paste and trim a recording before opening Composer.";
-    return;
-  }
-  const previousTimeline = composerSelection.mode === "short"
-    ? (shortCompositionDraft?.timeline || visualCompositionDraft)
-    : visualCompositionDraft;
-  const initialTimeline = previousTimeline ? structuredClone(previousTimeline) : null;
-  composerSelection.initialTimeline = initialTimeline;
-  composerWindow = window.open("./compose/", "_blank");
-
-  if (!composerWindow) {
-    composerSelection = null;
-    composerStatus.textContent = "Allow pop-ups to open Composer in a new tab.";
-    return;
-  }
-
-  composerStage.hidden = false;
-  composerStatus.textContent = "Opening Composer in a full-width browser tab…";
-  if (composerSelection.mode === "short") {
-    const pendingSelection = composerSelection;
-    const pendingWindow = composerWindow;
-    try {
-      const soundtrack = await shortAudio.composerSoundtrack();
-      if (composerSelection !== pendingSelection || composerWindow !== pendingWindow ||
-          pendingWindow.closed) return;
-      composerSoundtrack = soundtrack;
-      sendComposerSelection();
-    } catch (error) {
-      if (composerWindow === pendingWindow) {
-        pendingWindow.close();
-        composerWindow = null;
-        composerSelection = null;
-        composerStage.hidden = true;
-        composerStatus.textContent = error.message;
-      }
-    }
-  }
-});
-
-$("#close-visual-composer").addEventListener("click", () => {
-  if (composerWindow && !composerWindow.closed) composerWindow.close();
-  composerWindow = null;
-  composerSelection = null;
-  composerSoundtrack = null;
-  composerStage.hidden = true;
-});
-
-window.addEventListener("message", event => {
-  if (!composerWindow || event.origin !== location.origin ||
-      event.source !== composerWindow) return;
-
-  const message = event.data;
-
-  if (message?.type === "lasu:compose:ready" && composerSelection) {
-    composerReady = true;
-    sendComposerSelection();
-  } else if (message?.type === "lasu:compose:loaded") {
-    composerStatus.textContent =
-      `Compose loaded ${message.count} GIFs in the selected publishing order.`;
-  } else if (message?.type === "lasu:compose:error") {
-    composerStatus.textContent = message.error || "Compose could not load these assets.";
-    if (composerSelection?.mode === "short") {
-      composerWindow.close();
-      composerWindow = null;
-      composerSelection = null;
-      composerSoundtrack = null;
-      composerStage.hidden = true;
-    }
-  } else if (message?.type === "lasu:compose:draft") {
-    const draft = message.draft;
-
-    if (!composerSelection ||
-        JSON.stringify({...composerSelection, initialTimeline: undefined}) !== JSON.stringify(currentComposeSelection()) ||
-        draft?.project !== projectSelect.value ||
-        JSON.stringify(draft.source_paths) !== JSON.stringify(selectedGifPaths) ||
-        !Array.isArray(draft.clips) || !draft.clips.length ||
-        draft.clips.some(clip => !orderedVisualUnits().some(unit =>
-          unit.paths[0] === clip.asset_path &&
-          JSON.stringify(unit.paths) === JSON.stringify(clip.asset_paths || [clip.asset_path])) ||
-          !["single", "loop"].includes(clip.gif_mode))) {
-      composerStatus.textContent = "Selection changed or invalid; draft rejected.";
-      return;
-    }
-
-    if (composerSelection.mode === "short") {
-      if (!composerSoundtrack?.blob) return;
-      approvedShortSoundtrack = composerSoundtrack;
-      shortCompositionDraft = {
-        timeline: structuredClone(draft),
-        soundtrack: structuredClone(composerSelection.soundtrack_selection),
-        canvas: "1:1"
-      };
-      composerStatus.textContent =
-        `Short timeline received (${draft.clips.length} clips). Saved locally for this session.`;
-      const duration = draft.clips.reduce((sum, clip) => sum + clip.duration_seconds, 0);
-      $("#short-composition-summary").textContent =
-        `1:1 · ${duration.toFixed(2)} s · ${draft.clips.length} visual units.`;
-      reviewButton.disabled = !publicationReady();
-      return;
-    }
-
-    visualCompositionDraft = structuredClone(draft);
-    compositionEditVersion += 1;
-    invalidateReview();
-    composerStatus.textContent =
-      `Draft received (${draft.clips.length} clips). Local timeline refinement saved in this page.`;
-  }
-});
 
 // Apply one selected Mood Lab rule to the current composition.
 const jazzPreset = $("#jazz-refiner-preset");
