@@ -97,6 +97,15 @@
     button.disabled = running || !authorized || submitting;
     button.textContent = running ? "Composing…" : "Generate batch";
 
+    if (job.stage === "manual_review") {
+      status.style.whiteSpace = "pre-line";
+      message((turnReport(job) || "") + "\nAutomatic tracking stopped. " +
+        (job.error || "Verify the Kaggle notebook before continuing."));
+      cancelAcceptanceCheck();
+      activeJob = job.id;
+      return;
+    }
+
     const report = turnReport(job);
     if (report !== null) {
       const seconds = job.elapsed_seconds;
@@ -321,7 +330,9 @@
   function updatePipelineSummary() {
     pipelineSummary.textContent = pipelineChoice.value === "sft_lm"
       ? "One turn · 1 expected recording per composition"
-      : "Two sequential turns · 6 expected recordings per composition";
+      : pipelineChoice.value === "turbo"
+        ? "Two sequential turns · 6 expected recordings per composition"
+        : "One turn · 3 expected recordings per composition";
   }
   pipelineChoice.addEventListener("change", updatePipelineSummary);
   updatePipelineSummary();
@@ -360,7 +371,8 @@
             route: "mixed",
             duration_seconds: Number(duration.value),
             include_sft_lm: pipelineChoice.value === "sft_lm",
-            variations: pipelineChoice.value === "sft_lm" ? 1 : 2,
+            notebook_selection: ["a", "c"].includes(pipelineChoice.value) ? pipelineChoice.value : "both",
+            variations: pipelineChoice.value === "turbo" ? 2 : 1,
           }),
         }
       );

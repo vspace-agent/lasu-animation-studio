@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#e8e6df">
   <title>Lasu 🦩 · Audio Studio</title>
   <link rel="stylesheet" href="./audio-studio.css">
-<script src="./audio-studio.js?v=f9b4ad6aead7b27d" defer></script>
+<script src="./audio-studio.js?v=notebook-selection-20261227" defer></script>
 </head>
 <body>
   <main class="studio">
@@ -66,6 +66,8 @@
           <label for="music-pipeline-choice">Generation pipeline</label>
           <select id="music-pipeline-choice">
             <option value="turbo" selected>A + C — Turbo (default)</option>
+          <option value="a">A only — Turbo</option>
+          <option value="c">C only — Turbo</option>
             <option value="sft_lm">B — SFT + LM only</option>
           </select>
           <p id="music-pipeline-summary" class="music-batch-help" aria-live="polite">
